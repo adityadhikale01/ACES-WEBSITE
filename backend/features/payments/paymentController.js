@@ -1,3 +1,6 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import PaymentProof from './paymentModel.js';
 import Registration from '../registrations/registrationModel.js';
 import Event from '../events/eventModel.js';
@@ -6,17 +9,67 @@ import {
   sendPaymentVerifiedEmail,
   sendPaymentRejectedEmail,
 } from '../../utils/emailService.js';
+import {
+  getGoogleDriveConfig,
+  uploadAuditFileToGmailDrive,
+} from '../../utils/googleDriveService.js';
 import { AppError } from '../../utils/AppError.js';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const projectRoot = path.resolve(__dirname, '../../..');
+
+function cleanCsvCell(v) {
+  return `"${String(v ?? '').replace(/"/g, '""')}"`;
+}
+
+async function resolvePaymentBuffer(payment) {
+  if (payment.receiptData && payment.receiptData.length > 0) {
+    return {
+      buffer: payment.receiptData,
+      mimeType: payment.receiptMimeType || 'image/png',
+    };
+  }
+  const url = payment.receiptUrl || payment.registrationId?.paymentScreenshotUrl || '';
+  if (url.startsWith('/uploads/')) {
+    const candidates = [
+      path.join(projectRoot, url),
+      path.join(projectRoot, 'backend', url),
+    ];
+    for (const filePath of candidates) {
+      if (fs.existsSync(filePath)) {
+        const lower = filePath.toLowerCase();
+        const mimeType = lower.endsWith('.webp')
+          ? 'image/webp'
+          : lower.endsWith('.jpg') || lower.endsWith('.jpeg')
+          ? 'image/jpeg'
+          : 'image/png';
+        return { buffer: fs.readFileSync(filePath), mimeType };
+      }
+    }
+  } else if (/^https?:\/\//i.test(url)) {
+    try {
+      const resp = await fetch(url);
+      if (resp.ok) {
+        const arrBuf = await resp.arrayBuffer();
+        const mimeType = resp.headers.get('content-type') || payment.receiptMimeType || 'image/png';
+        return { buffer: Buffer.from(arrBuf), mimeType };
+      }
+    } catch {
+      // Ignore unreachable URL
+    }
+  }
+  return null;
+}
+
 export const submitPaymentProof = async (req, res, next) => {
-  const { registrationId, utrNumber, utrReference, payerUpiId } = req.body;
+  const { registrationId, utrNumber, utrReference, payerUpiId } = req.validatedBody || req.body;
   const utr = utrNumber || utrReference;
   const file = req.file;
 
   if (!registrationId) {
     return next(new AppError('registrationId is required', 400));
   }
-
   if (!utr) {
     return next(new AppError('Transaction Reference / UTR number is required', 400));
   }
@@ -26,7 +79,12 @@ export const submitPaymentProof = async (req, res, next) => {
     return next(new AppError('Registration not found', 404));
   }
 
-  if (registration.userId && req.userId && registration.userId.toString() !== req.userId && !['SUPER_ADMIN', 'ADMIN', 'PRESIDENT'].includes(req.user?.role)) {
+  if (
+    registration.userId &&
+    req.userId &&
+    registration.userId.toString() !== req.userId &&
+    !['SUPER_ADMIN', 'ADMIN'].includes(req.user?.role)
+  ) {
     return next(new AppError('Unauthorized access to registration', 403));
   }
 
@@ -34,10 +92,15 @@ export const submitPaymentProof = async (req, res, next) => {
   if (!event || !event.isPaid) {
     return next(new AppError('This event does not require payment', 400));
   }
+  if (['CLOSED', 'COMPLETED'].includes(event.status)) {
+    return next(
+      new AppError(`Payment submission is locked because this event is ${event.status}.`, 400)
+    );
+  }
 
-  let receiptData = null;
-  let receiptMimeType = file?.mimetype || 'image/png';
-  let receiptUrl = null;
+  const receiptData = file?.buffer && file.buffer.length <= 12 * 1024 * 1024 ? file.buffer : null;
+  const receiptMimeType = file?.mimetype || 'image/png';
+  let receiptUrl = '';
 
   const eventCode = (event.eventCode || event.slug || 'EVT').toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   const ticketId = registration.ticketId || `REG-${registration._id}`;
@@ -46,12 +109,36 @@ export const submitPaymentProof = async (req, res, next) => {
     try {
       const customFilename = `${eventCode}_${ticketId}_receipt`;
       receiptUrl = await saveUploadedFile(file, 'payments', customFilename);
-    } catch (e) {
-      if (file.buffer) {
-        receiptData = file.buffer;
-      } else if (file.path) {
-        receiptUrl = file.path;
-      }
+    } catch {
+      if (file.path) receiptUrl = file.path;
+    }
+  }
+
+  let driveMeta = {};
+  if (file?.buffer) {
+    const ext = receiptMimeType.includes('webp')
+      ? 'webp'
+      : receiptMimeType.includes('jpeg') || receiptMimeType.includes('jpg')
+      ? 'jpg'
+      : 'png';
+    const studentSafe = (registration.fullName || registration.name || 'Student')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 24);
+    const driveRes = await uploadAuditFileToGmailDrive({
+      buffer: file.buffer,
+      fileName: `${ticketId}_${studentSafe}_${utr}.${ext}`,
+      mimeType: receiptMimeType,
+      eventFolderName: `ACES_${eventCode}_Audit`,
+    }).catch(() => null);
+
+    if (driveRes?.uploaded) {
+      driveMeta = {
+        driveFileId: driveRes.fileId,
+        driveUrl: driveRes.viewUrl,
+        driveFolderUrl: driveRes.folderUrl || '',
+        driveAccountEmail: driveRes.gmailAccount || '',
+        driveSyncedAt: new Date(),
+      };
     }
   }
 
@@ -69,25 +156,36 @@ export const submitPaymentProof = async (req, res, next) => {
     receiptData,
     receiptMimeType,
     receiptUrl,
-    verificationStatus: 'PROOF_SUBMITTED',
-    status: 'PROOF_SUBMITTED',
+    verificationStatus: 'PENDING',
+    status: 'PENDING',
+    ...driveMeta,
   });
 
   await Registration.findByIdAndUpdate(registrationId, {
     paymentStatus: 'PROOF_SUBMITTED',
     paymentSubmissionId: paymentProof._id,
+    ...(receiptUrl ? { paymentScreenshotUrl: receiptUrl } : {}),
+    ...(driveMeta.driveUrl ? { paymentDriveUrl: driveMeta.driveUrl } : {}),
   });
+
+  if (driveMeta.driveFolderUrl && !event.auditDriveFolderUrl) {
+    await Event.findByIdAndUpdate(event._id, { auditDriveFolderUrl: driveMeta.driveFolderUrl });
+  }
+
+  const safeProof = paymentProof.toObject();
+  delete safeProof.receiptData;
 
   res.status(201).json({
     success: true,
     message: 'Payment proof submitted successfully! Verification pending by ACES coordinators.',
-    paymentProof,
-    submission: paymentProof,
+    paymentProof: safeProof,
+    submission: safeProof,
   });
 };
 
 export const getMyPayments = async (req, res) => {
   const payments = await PaymentProof.find({ userId: req.userId })
+    .select('-receiptData')
     .populate('eventId')
     .populate('registrationId')
     .sort({ createdAt: -1 });
@@ -102,41 +200,59 @@ export const getMyPayments = async (req, res) => {
 
 export const getPaymentScreenshot = async (req, res, next) => {
   const { id } = req.params;
-  const payment = await PaymentProof.findById(id);
+  const payment = await PaymentProof.findById(id).populate('registrationId', 'paymentScreenshotUrl');
   if (!payment) {
     return next(new AppError('Payment proof not found', 404));
   }
 
   const isOwner = payment.userId ? payment.userId.toString() === req.userId : false;
-  const isAdmin = ['SUPER_ADMIN', 'ADMIN', 'PRESIDENT'].includes(req.user?.role);
+  const isAdmin = ['SUPER_ADMIN', 'ADMIN'].includes(req.user?.role);
   if (!isOwner && !isAdmin) {
     return next(new AppError('Access forbidden: You cannot view this payment receipt', 403));
   }
 
   if (payment.receiptData && payment.receiptData.length > 0) {
     res.setHeader('Content-Type', payment.receiptMimeType || 'image/png');
+    res.setHeader('Cache-Control', 'private, max-age=86400');
     return res.status(200).send(payment.receiptData);
   }
 
-  if (payment.receiptUrl) {
-    return res.redirect(payment.receiptUrl);
+  const resolved = await resolvePaymentBuffer(payment);
+  if (resolved?.buffer) {
+    res.setHeader('Content-Type', resolved.mimeType || 'image/png');
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    return res.status(200).send(resolved.buffer);
+  }
+
+  const fallbackUrl =
+    payment.receiptUrl || payment.registrationId?.paymentScreenshotUrl || payment.driveUrl;
+  if (fallbackUrl && /^https?:\/\//i.test(fallbackUrl)) {
+    return res.redirect(fallbackUrl);
   }
 
   return res.status(404).json({ success: false, message: 'Screenshot data unavailable' });
 };
 
 export const getAllPaymentsAdmin = async (req, res) => {
-  const { status, search } = req.query;
+  const { status, search, eventId } = req.query;
   const filter = {};
+  if (eventId && eventId !== 'ALL') {
+    filter.eventId = eventId;
+  }
   if (status && status !== 'ALL') {
     filter.$or = [{ verificationStatus: status }, { status }];
   }
 
-  let payments = await PaymentProof.find(filter)
-    .populate('userId', 'fullName name email prn department phone')
-    .populate('eventId', 'title slug fee feeAmountInPaise')
-    .populate('registrationId')
-    .sort({ createdAt: -1 });
+  let [payments, driveCfg] = await Promise.all([
+    PaymentProof.find(filter)
+      .select('-receiptData')
+      .populate('userId', 'fullName name email prn department phone')
+      .populate('verifiedBy', 'fullName name email')
+      .populate('eventId', 'title slug eventCode fee feeAmountInPaise isPaid startDate status auditDriveFolderUrl')
+      .populate('registrationId')
+      .sort({ createdAt: -1 }),
+    getGoogleDriveConfig(),
+  ]);
 
   if (search) {
     const s = search.toLowerCase();
@@ -144,6 +260,10 @@ export const getAllPaymentsAdmin = async (req, res) => {
       (p) =>
         p.utrNumber?.toLowerCase().includes(s) ||
         p.utrReference?.toLowerCase().includes(s) ||
+        p.registrationId?.fullName?.toLowerCase().includes(s) ||
+        p.registrationId?.name?.toLowerCase().includes(s) ||
+        p.registrationId?.email?.toLowerCase().includes(s) ||
+        p.registrationId?.ticketId?.toLowerCase().includes(s) ||
         p.userId?.fullName?.toLowerCase().includes(s) ||
         p.userId?.name?.toLowerCase().includes(s) ||
         p.userId?.email?.toLowerCase().includes(s) ||
@@ -154,6 +274,9 @@ export const getAllPaymentsAdmin = async (req, res) => {
   res.status(200).json({
     success: true,
     count: payments.length,
+    driveConfigured: driveCfg.configured,
+    driveMode: driveCfg.mode,
+    driveAccountEmail: driveCfg.gmailAccount,
     payments,
     submissions: payments,
   });
@@ -161,15 +284,26 @@ export const getAllPaymentsAdmin = async (req, res) => {
 
 export const reviewPaymentProof = async (req, res, next) => {
   const { id } = req.params;
-  const { status, rejectionReason, adminNotes } = req.body;
+  const { status, decision, rejectionReason, adminNotes } = req.validatedBody || req.body;
+  const rawDecision = status || decision;
 
-  const payment = await PaymentProof.findById(id);
+  const payment = await PaymentProof.findById(id).select('-receiptData');
   if (!payment) {
     return next(new AppError('Payment record not found', 404));
   }
 
-  const isApproved = status === 'VERIFIED' || status === 'APPROVED';
-  const newStatus = isApproved ? 'VERIFIED' : status;
+  const linkedEvent = await Event.findById(payment.eventId);
+  if (linkedEvent && ['CLOSED', 'COMPLETED'].includes(linkedEvent.status)) {
+    return next(
+      new AppError(
+        `Registration & payment actions are locked because this event is ${linkedEvent.status}.`,
+        400
+      )
+    );
+  }
+
+  const isApproved = rawDecision === 'VERIFIED' || rawDecision === 'APPROVED';
+  const newStatus = isApproved ? 'VERIFIED' : 'REJECTED';
 
   payment.verificationStatus = newStatus;
   payment.status = newStatus;
@@ -197,7 +331,6 @@ export const reviewPaymentProof = async (req, res, next) => {
       $inc: { registrationCount: 1, registeredCount: 1 },
     });
 
-    // Send confirmation email to student with ticket pass and WhatsApp group link
     if (reg && reg.email) {
       const formattedDate = ev?.startDate
         ? new Date(ev.startDate).toLocaleString('en-IN', {
@@ -212,7 +345,8 @@ export const reviewPaymentProof = async (req, res, next) => {
         ticketId: reg.ticketId || `ACES-EVT-${reg._id.toString().slice(-6).toUpperCase()}`,
         amountPaid: payment.amountInPaise || payment.expectedAmount || 0,
         utrNumber: payment.utrNumber || payment.utrReference || '',
-        whatsappGroupUrl: ev?.whatsappGroupUrl || ev?.whatsappLink || 'https://chat.whatsapp.com/ACES-KBTCOE-Events',
+        whatsappGroupUrl:
+          ev?.whatsappGroupUrl || ev?.whatsappLink || 'https://chat.whatsapp.com/ACES-KBTCOE-Events',
         eventDate: formattedDate,
         venue: ev?.venue || 'Dept. of Computer Engineering, MVPS KBTCOE',
       }).catch((err) => console.warn('Payment email send notice:', err.message));
@@ -222,7 +356,6 @@ export const reviewPaymentProof = async (req, res, next) => {
       reg.paymentStatus = 'REJECTED';
       await reg.save();
 
-      // Send rejection email to student with reason
       if (reg.email) {
         sendPaymentRejectedEmail({
           to: reg.email,
@@ -241,5 +374,195 @@ export const reviewPaymentProof = async (req, res, next) => {
     message: `Payment proof marked as ${newStatus}`,
     payment,
     submission: payment,
+  });
+};
+
+/**
+ * Syncs all payment screenshots, verified revenue summary, and attendance CSV for an event
+ * directly into the configured Gmail account's Google Drive folder for permanent audit retention.
+ */
+export async function syncEventAuditToDriveInternal(eventId) {
+  const event = await Event.findById(eventId);
+  if (!event) {
+    throw new AppError('Event not found', 404);
+  }
+
+  const driveCfg = await getGoogleDriveConfig();
+  const [payments, registrations] = await Promise.all([
+    PaymentProof.find({ eventId }).populate('registrationId').populate('verifiedBy', 'fullName name email'),
+    Registration.find({ eventId }).sort({ createdAt: 1 }),
+  ]);
+
+  const verifiedPayments = payments.filter(
+    (p) => p.verificationStatus === 'VERIFIED' || p.status === 'VERIFIED'
+  );
+  const totalCollectedPaise = verifiedPayments.reduce(
+    (sum, p) => sum + (p.amountInPaise || p.expectedAmount || event.fee || 0),
+    0
+  );
+  const totalCollectedRupees = (totalCollectedPaise / 100).toFixed(2);
+  const totalAttended = registrations.filter((r) => r.attended).length;
+
+  if (!driveCfg.configured) {
+    return {
+      configured: false,
+      gmailAccount: driveCfg.gmailAccount,
+      driveFolderUrl: event.auditDriveFolderUrl || '',
+      syncedScreenshots: 0,
+      alreadySynced: payments.filter((p) => Boolean(p.driveFileId)).length,
+      totalPayments: payments.length,
+      verifiedCount: verifiedPayments.length,
+      totalCollectedRupees,
+      totalRegistered: registrations.length,
+      totalAttended,
+      auditReportsUploaded: false,
+    };
+  }
+
+  const eventCode = (event.eventCode || event.slug || 'ACES_EVT')
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '_');
+  const eventFolderName = `ACES_${eventCode}_Audit`;
+
+  let folderUrl = event.auditDriveFolderUrl || '';
+  let syncedNow = 0;
+
+  for (const p of payments) {
+    if (p.driveFileId && p.driveUrl) continue;
+    const resolved = await resolvePaymentBuffer(p);
+    if (!resolved?.buffer) continue;
+
+    const reg = typeof p.registrationId === 'object' ? p.registrationId : null;
+    const ticket = reg?.ticketId || `PAY-${p._id.toString().slice(-6).toUpperCase()}`;
+    const studentSafe = (reg?.fullName || reg?.name || 'Student')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 24);
+    const utrSafe = (p.utrNumber || p.utrReference || 'UTR').replace(/[^a-zA-Z0-9_-]/g, '');
+    const ext = resolved.mimeType.includes('webp')
+      ? 'webp'
+      : resolved.mimeType.includes('jpeg') || resolved.mimeType.includes('jpg')
+      ? 'jpg'
+      : 'png';
+
+    const up = await uploadAuditFileToGmailDrive({
+      buffer: resolved.buffer,
+      fileName: `${ticket}_${studentSafe}_${utrSafe}.${ext}`,
+      mimeType: resolved.mimeType,
+      eventFolderName,
+    });
+
+    if (up.uploaded) {
+      syncedNow += 1;
+      if (up.folderUrl) folderUrl = up.folderUrl;
+      await PaymentProof.findByIdAndUpdate(p._id, {
+        driveFileId: up.fileId,
+        driveUrl: up.viewUrl,
+        driveFolderUrl: up.folderUrl || folderUrl,
+        driveAccountEmail: up.gmailAccount || driveCfg.gmailAccount,
+        driveSyncedAt: new Date(),
+      });
+      if (reg?._id) {
+        await Registration.findByIdAndUpdate(reg._id, { paymentDriveUrl: up.viewUrl });
+      }
+    }
+  }
+
+  // Generate Attendance Record CSV
+  const attHeaders =
+    'Ticket ID,Full Name,Email,Phone,Department,Academic Year,PRN,Payment Status,Attended,Marked By,Marked At,Registered At\n';
+  const attRows = registrations
+    .map((r) =>
+      [
+        cleanCsvCell(r.ticketId),
+        cleanCsvCell(r.fullName || r.name),
+        cleanCsvCell(r.email),
+        cleanCsvCell(r.phone),
+        cleanCsvCell(r.department),
+        cleanCsvCell(r.academicYear),
+        cleanCsvCell(r.prn || r.prnOrRoll),
+        cleanCsvCell(r.paymentStatus),
+        cleanCsvCell(r.attended ? 'PRESENT' : 'ABSENT'),
+        cleanCsvCell(r.attendanceMarkedBy || ''),
+        cleanCsvCell(r.attendanceMarkedAt ? new Date(r.attendanceMarkedAt).toISOString() : ''),
+        cleanCsvCell(r.createdAt ? new Date(r.createdAt).toISOString() : ''),
+      ].join(',')
+    )
+    .join('\n');
+  const attSummaryFooter = `\n\nTotal Registered,${registrations.length}\nTotal Attended,${totalAttended}\nExported At,${new Date().toISOString()}\n`;
+
+  const attUpload = await uploadAuditFileToGmailDrive({
+    buffer: Buffer.from(attHeaders + attRows + attSummaryFooter, 'utf8'),
+    fileName: `${eventCode}_Attendance_Audit_${Date.now()}.csv`,
+    mimeType: 'text/csv',
+    eventFolderName,
+  });
+  if (attUpload.folderUrl) folderUrl = attUpload.folderUrl;
+
+  // Generate Successful Payments Audit CSV (with Total Collected Money)
+  const refreshedPayments = await PaymentProof.find({ eventId })
+    .select('-receiptData')
+    .populate('registrationId')
+    .populate('verifiedBy', 'fullName name');
+  const refreshedVerified = refreshedPayments.filter(
+    (p) => p.verificationStatus === 'VERIFIED' || p.status === 'VERIFIED'
+  );
+  const payHeaders =
+    'Ticket ID,Participant,Email,Phone,PRN,UTR Reference,Amount (INR),Verified By,Verified At,Drive Receipt Link\n';
+  const payRows = refreshedVerified
+    .map((p) => {
+      const reg = typeof p.registrationId === 'object' ? p.registrationId : null;
+      return [
+        cleanCsvCell(reg?.ticketId || ''),
+        cleanCsvCell(reg?.fullName || reg?.name || ''),
+        cleanCsvCell(reg?.email || ''),
+        cleanCsvCell(reg?.phone || ''),
+        cleanCsvCell(reg?.prn || reg?.prnOrRoll || ''),
+        cleanCsvCell(p.utrNumber || p.utrReference || ''),
+        cleanCsvCell(((p.amountInPaise || p.expectedAmount || event.fee || 0) / 100).toFixed(2)),
+        cleanCsvCell(p.adminDecisionBy || p.verifiedBy?.fullName || p.verifiedBy?.name || 'ACES Admin'),
+        cleanCsvCell(p.verifiedAt ? new Date(p.verifiedAt).toISOString() : ''),
+        cleanCsvCell(p.driveUrl || p.receiptUrl || ''),
+      ].join(',');
+    })
+    .join('\n');
+  const paySummaryFooter = `\n\nVerified Payments Count,${refreshedVerified.length}\nTotal Collected Money (INR),${totalCollectedRupees}\nEvent Status,${event.status}\nArchived Gmail Account,${driveCfg.gmailAccount}\n`;
+
+  const payUpload = await uploadAuditFileToGmailDrive({
+    buffer: Buffer.from(payHeaders + payRows + paySummaryFooter, 'utf8'),
+    fileName: `${eventCode}_Successful_Payments_Audit_${Date.now()}.csv`,
+    mimeType: 'text/csv',
+    eventFolderName,
+  });
+  if (payUpload.folderUrl) folderUrl = payUpload.folderUrl;
+
+  await Event.findByIdAndUpdate(eventId, {
+    ...(folderUrl ? { auditDriveFolderUrl: folderUrl } : {}),
+    lastAuditSyncedAt: new Date(),
+  });
+
+  return {
+    configured: true,
+    gmailAccount: driveCfg.gmailAccount,
+    driveFolderUrl: folderUrl,
+    syncedScreenshots: syncedNow,
+    alreadySynced: refreshedPayments.filter((p) => Boolean(p.driveFileId)).length,
+    totalPayments: refreshedPayments.length,
+    verifiedCount: refreshedVerified.length,
+    totalCollectedRupees,
+    totalRegistered: registrations.length,
+    totalAttended,
+    auditReportsUploaded: Boolean(attUpload.uploaded || payUpload.uploaded),
+  };
+}
+
+export const syncEventAuditToDrive = async (req, res, next) => {
+  const { eventId } = req.params;
+  const result = await syncEventAuditToDriveInternal(eventId);
+  res.status(200).json({
+    success: true,
+    message: result.configured
+      ? `Synced ${result.syncedScreenshots} receipt(s) and audit CSVs to ${result.gmailAccount} Google Drive.`
+      : 'Payment proofs & audit figures are stored safely in MongoDB. Configure Google Drive settings to enable automatic Gmail Drive archiving.',
+    audit: result,
   });
 };

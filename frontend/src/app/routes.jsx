@@ -5,14 +5,9 @@ import EventsPage from '../pages/EventsPage/EventsPage.jsx';
 import EventDetailPage from '../pages/EventDetailPage/EventDetailPage.jsx';
 import TeamPage from '../pages/TeamPage/TeamPage.jsx';
 import AboutPage from '../pages/AboutPage/AboutPage.jsx';
-import ActivitiesPage from '../pages/ActivitiesPage/ActivitiesPage.jsx';
-import AchievementsPage from '../pages/AchievementsPage/AchievementsPage.jsx';
 import GalleryPage from '../pages/GalleryPage/GalleryPage.jsx';
-import JoinPage from '../pages/JoinPage/JoinPage.jsx';
 import ContactPage from '../pages/ContactPage/ContactPage.jsx';
 import LoginPage from '../pages/LoginPage/LoginPage.jsx';
-import RegisterPage from '../pages/RegisterPage/RegisterPage.jsx';
-import MemberDashboard from '../pages/MemberDashboard/MemberDashboard.jsx';
 import AdminDashboard from '../pages/AdminDashboard/AdminDashboard.jsx';
 import ProtectedRoute from '../auth/ProtectedRoute.jsx';
 
@@ -20,14 +15,11 @@ import { homeLoader } from '../loaders/homeLoader.js';
 import { eventsLoader } from '../loaders/eventsLoader.js';
 import { eventDetailLoader } from '../loaders/eventDetailLoader.js';
 import { teamLoader } from '../loaders/teamLoader.js';
-import { activitiesLoader } from '../loaders/activitiesLoader.js';
 import { galleryLoader } from '../loaders/galleryLoader.js';
 import { adminLoader } from '../loaders/adminLoader.js';
 
 import { loginAction } from '../actions/loginAction.js';
-import { registerAction } from '../actions/registerAction.js';
 import { contactAction } from '../actions/contactAction.js';
-import { applyAction } from '../actions/applyAction.js';
 
 export const routes = [
   {
@@ -56,27 +48,16 @@ export const routes = [
   },
   {
     path: 'activities',
-    element: <ActivitiesPage />,
-    loader: activitiesLoader,
+    element: <Navigate to="/gallery" replace />,
   },
   {
     path: 'achievements',
-    element: <AchievementsPage />,
+    element: <Navigate to="/gallery" replace />,
   },
   {
     path: 'gallery',
     element: <GalleryPage />,
     loader: galleryLoader,
-  },
-  {
-    path: 'join',
-    element: <JoinPage />,
-    action: applyAction,
-  },
-  {
-    path: 'apply',
-    element: <JoinPage />,
-    action: applyAction,
   },
   {
     path: 'contact',
@@ -88,17 +69,22 @@ export const routes = [
     element: <LoginPage />,
     action: loginAction,
   },
+  // Legacy student/member profile routes removed -> cleanly redirect
+  {
+    path: 'join',
+    element: <Navigate to="/events" replace />,
+  },
+  {
+    path: 'apply',
+    element: <Navigate to="/events" replace />,
+  },
   {
     path: 'register',
-    element: <Navigate to="/apply" replace />,
+    element: <Navigate to="/events" replace />,
   },
   {
     path: 'dashboard',
-    element: (
-      <ProtectedRoute>
-        <MemberDashboard />
-      </ProtectedRoute>
-    ),
+    element: <Navigate to="/admin" replace />,
   },
   {
     path: 'admin',

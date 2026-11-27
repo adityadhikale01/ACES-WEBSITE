@@ -1,127 +1,119 @@
 import TeamMember from './teamModel.js';
-import Designation from './designationModel.js';
-import User from '../auth/userModel.js';
 import { AppError } from '../../utils/AppError.js';
 import { saveUploadedFile } from '../../utils/fileStorage.js';
-import path from 'path';
-import fs from 'fs';
 
-export const getAllMembers = async (req, res) => {
-  // 1. Fetch approved platform users who are published on the team
-  const approvedUsers = await User.find({
-    isApprovedMember: true,
-    isPublishedOnTeam: { $ne: false },
-    isActive: { $ne: false },
-  }).sort({ displayOrder: 1, createdAt: 1 });
+const TIER_PRIORITY = {
+  FACULTY: 0,
+  PRESIDENT: 1,
+  VICE_PRESIDENT: 2,
+  EXECUTIVE: 3,
+  COMMITTEE: 4,
+};
 
-  // 2. Fetch TeamMember collection records
-  const teamMembers = await TeamMember.find({
-    isActive: { $ne: false },
-    isPublished: { $ne: false },
-    isCurrent: { $ne: false },
-  }).sort({ displayOrder: 1, createdAt: 1 });
+function normalizeMemberDoc(doc) {
+  const m = doc.toObject ? doc.toObject() : doc;
+  return {
+    ...m,
+    linkedinUrl: m.linkedinUrl || m.linkedin || '',
+    githubUrl: m.githubUrl || m.github || '',
+    role: m.designation || m.role || 'Committee Member',
+    designation: m.designation || m.role || 'Committee Member',
+  };
+}
 
-  // 3. Merge seamlessly, giving priority to approved User profile data
-  const mapByEmail = new Map();
+function groupMembersByHierarchy(members) {
+  const sorted = [...members].sort((a, b) => {
+    const pA = TIER_PRIORITY[a.tier] ?? 9;
+    const pB = TIER_PRIORITY[b.tier] ?? 9;
+    if (pA !== pB) return pA - pB;
+    const orderDiff = (a.displayOrder ?? 100) - (b.displayOrder ?? 100);
+    if (orderDiff !== 0) return orderDiff;
+    return new Date(a.createdAt || 0) - new Date(b.createdAt || 0);
+  });
 
-  // First add teamMembers
-  for (const m of teamMembers) {
-    const obj = m.toObject();
-    const key = (obj.email || obj.name).toLowerCase().trim();
-    mapByEmail.set(key, {
-      ...obj,
-      source: 'team_model',
-    });
-  }
-
-  // Next overlay / insert approved platform users
-  for (const u of approvedUsers) {
-    const key = (u.email || u.name).toLowerCase().trim();
-    const existing = mapByEmail.get(key) || {};
-
-    const cat =
-      u.postCategory ||
-      (u.assignedPost?.toUpperCase().includes('PRESIDENT') && !u.assignedPost?.toUpperCase().includes('VICE')
-        ? 'PRESIDENT'
-        : u.assignedPost?.toUpperCase().includes('VICE')
-        ? 'VICE_PRESIDENT'
-        : existing.tier === 'EXECUTIVE'
-        ? 'EXECUTION_TEAM'
-        : 'MEMBER');
-
-    const merged = {
-      ...existing,
-      _id: u._id,
-      userId: u._id,
-      name: u.fullName || u.name,
-      fullName: u.fullName || u.name,
-      email: u.email,
-      phone: u.phone || existing.phone,
-      department: u.department || existing.department || 'Computer Engineering',
-      academicYear: u.academicYear || existing.academicYear || 'TE',
-      photoUrl: u.photoUrl || existing.photoUrl || '/assets/aces-team.jpg',
-      bio: u.bio || existing.bio || '',
-      linkedinUrl: u.linkedinUrl || existing.linkedinUrl || '',
-      githubUrl: u.githubUrl || existing.githubUrl || '',
-      role: u.assignedPost || existing.role || (cat === 'PRESIDENT' ? 'President' : 'Committee Member'),
-      designation: u.assignedPost || existing.designation || (cat === 'PRESIDENT' ? 'President' : 'Committee Member'),
-      tier: cat === 'EXECUTION_TEAM' ? 'EXECUTIVE' : cat === 'MEMBER' ? 'COMMITTEE' : cat,
-      category:
-        cat === 'PRESIDENT' || cat === 'VICE_PRESIDENT'
-          ? 'LEADERSHIP'
-          : cat === 'EXECUTION_TEAM'
-          ? 'OPERATIONS'
-          : 'COMMITTEE',
-      postCategory: cat,
-      displayOrder: u.displayOrder || existing.displayOrder || 100,
-      isApprovedMember: true,
-      source: 'platform_user',
-    };
-
-    mapByEmail.set(key, merged);
-  }
-
-  const allMembers = Array.from(mapByEmail.values()).sort(
-    (a, b) => (a.displayOrder || 100) - (b.displayOrder || 100)
+  const faculty = sorted.filter((m) => m.tier === 'FACULTY');
+  const presidents = sorted.filter((m) => m.tier === 'PRESIDENT');
+  const vicePresidents = sorted.filter((m) => m.tier === 'VICE_PRESIDENT');
+  const executives = sorted.filter((m) => m.tier === 'EXECUTIVE');
+  const committee = sorted.filter(
+    (m) => !['FACULTY', 'PRESIDENT', 'VICE_PRESIDENT', 'EXECUTIVE'].includes(m.tier)
   );
 
-  const presidents = allMembers.filter((m) => m.tier === 'PRESIDENT' || m.postCategory === 'PRESIDENT');
-  const vicePresidents = allMembers.filter((m) => m.tier === 'VICE_PRESIDENT' || m.postCategory === 'VICE_PRESIDENT');
-  const executives = allMembers.filter((m) => m.tier === 'EXECUTIVE' || m.postCategory === 'EXECUTION_TEAM');
-  const committee = allMembers.filter(
-    (m) =>
-      !['PRESIDENT', 'VICE_PRESIDENT', 'EXECUTIVE', 'FACULTY'].includes(m.tier) &&
-      !['PRESIDENT', 'VICE_PRESIDENT', 'EXECUTION_TEAM', 'FACULTY'].includes(m.postCategory)
-  );
-  const faculty = allMembers.filter((m) => m.tier === 'FACULTY' || m.postCategory === 'FACULTY');
-
-  const grouped = {
+  return {
+    faculty,
     president: presidents[0] || null,
     presidents,
     vicePresident: vicePresidents[0] || null,
     vicePresidents,
     executives,
     committee,
-    faculty,
-    all: allMembers,
+    all: sorted,
   };
+}
+
+// Public endpoint: strictly returns published committee members grouped in hierarchy
+export const getAllMembers = async (req, res) => {
+  const raw = await TeamMember.find({
+    isActive: { $ne: false },
+    isPublished: { $ne: false },
+    isCurrent: { $ne: false },
+  }).sort({ displayOrder: 1, createdAt: 1 });
+
+  const allMembers = raw.map(normalizeMemberDoc);
+  const grouped = groupMembersByHierarchy(allMembers);
 
   res.status(200).json({
     success: true,
-    count: allMembers.length,
+    count: grouped.all.length,
     team: grouped,
-    members: allMembers,
+    members: grouped.all,
+  });
+};
+
+// Superadmin endpoint: returns ALL team members including hidden/archived
+export const getAllMembersAdmin = async (req, res) => {
+  const raw = await TeamMember.find().sort({ displayOrder: 1, createdAt: 1 });
+  const allMembers = raw.map(normalizeMemberDoc);
+  const grouped = groupMembersByHierarchy(allMembers);
+
+  res.status(200).json({
+    success: true,
+    count: grouped.all.length,
+    team: grouped,
+    members: grouped.all,
   });
 };
 
 export const createMember = async (req, res) => {
   const data = req.validatedBody || req.body;
-  const member = await TeamMember.create(data);
+  const normalized = {
+    ...data,
+    designation: data.designation || data.role || 'Committee Member',
+    role: data.role || data.designation || 'Committee Member',
+    tier: data.tier || 'COMMITTEE',
+    category:
+      data.tier === 'PRESIDENT' || data.tier === 'VICE_PRESIDENT'
+        ? 'LEADERSHIP'
+        : data.tier === 'FACULTY'
+        ? 'FACULTY'
+        : data.tier === 'EXECUTIVE'
+        ? data.category || 'OPERATIONS'
+        : 'COMMITTEE',
+    linkedinUrl: data.linkedinUrl || data.linkedin || '',
+    linkedin: data.linkedinUrl || data.linkedin || '',
+    githubUrl: data.githubUrl || data.github || '',
+    github: data.githubUrl || data.github || '',
+    isActive: true,
+    isCurrent: true,
+    isPublished: data.isPublished !== undefined ? Boolean(data.isPublished) : true,
+  };
+
+  const member = await TeamMember.create(normalized);
 
   res.status(201).json({
     success: true,
-    message: 'Team member added successfully',
-    member,
+    message: 'Team member added to hierarchy successfully',
+    member: normalizeMemberDoc(member),
   });
 };
 
@@ -129,7 +121,26 @@ export const updateMember = async (req, res, next) => {
   const { id } = req.params;
   const data = req.validatedBody || req.body;
 
-  const member = await TeamMember.findByIdAndUpdate(id, data, { new: true, runValidators: true });
+  const update = { ...data };
+  if (data.designation !== undefined || data.role !== undefined) {
+    update.designation = data.designation || data.role;
+    update.role = data.role || data.designation;
+  }
+  if (data.linkedinUrl !== undefined || data.linkedin !== undefined) {
+    const link = data.linkedinUrl !== undefined ? data.linkedinUrl : data.linkedin;
+    update.linkedinUrl = link;
+    update.linkedin = link;
+  }
+  if (data.githubUrl !== undefined || data.github !== undefined) {
+    const link = data.githubUrl !== undefined ? data.githubUrl : data.github;
+    update.githubUrl = link;
+    update.github = link;
+  }
+
+  const member = await TeamMember.findByIdAndUpdate(id, update, {
+    new: true,
+    runValidators: true,
+  });
   if (!member) {
     return next(new AppError('Team member not found', 404));
   }
@@ -137,7 +148,7 @@ export const updateMember = async (req, res, next) => {
   res.status(200).json({
     success: true,
     message: 'Team member updated successfully',
-    member,
+    member: normalizeMemberDoc(member),
   });
 };
 
@@ -150,12 +161,12 @@ export const deleteMember = async (req, res, next) => {
 
   res.status(200).json({
     success: true,
-    message: 'Team member deleted successfully',
+    message: 'Team member removed from hierarchy',
   });
 };
 
 export const reorderMembers = async (req, res) => {
-  const { orders, orderedIds } = req.body;
+  const { orders, orderedIds } = req.validatedBody || req.body;
   if (Array.isArray(orderedIds)) {
     const promises = orderedIds.map((id, index) =>
       TeamMember.findByIdAndUpdate(id, { displayOrder: index + 1 })
@@ -163,14 +174,14 @@ export const reorderMembers = async (req, res) => {
     await Promise.all(promises);
   } else if (Array.isArray(orders)) {
     const promises = orders.map(({ id, displayOrder }) =>
-      TeamMember.findByIdAndUpdate(id, { displayOrder })
+      TeamMember.findByIdAndUpdate(id, { displayOrder: Number(displayOrder) })
     );
     await Promise.all(promises);
   }
 
   res.status(200).json({
     success: true,
-    message: 'Members reordered successfully',
+    message: 'Team hierarchy order updated successfully',
   });
 };
 
@@ -181,7 +192,7 @@ export const uploadTeamPhoto = async (req, res, next) => {
   }
 
   try {
-    const photoUrl = await saveUploadedFile(file, 'team');
+    const photoUrl = await saveUploadedFile(file, 'team', `member_${Date.now()}`);
     res.status(200).json({
       success: true,
       message: 'Team member photo uploaded successfully',
@@ -191,123 +202,4 @@ export const uploadTeamPhoto = async (req, res, next) => {
   } catch (err) {
     next(err);
   }
-};
-
-// Designations
-export const getAllDesignations = async (req, res) => {
-  const designations = await Designation.find().sort({ displayOrder: 1, title: 1 });
-  res.status(200).json({
-    success: true,
-    count: designations.length,
-    designations,
-  });
-};
-
-export const createDesignation = async (req, res, next) => {
-  const data = req.validatedBody || req.body;
-  const existing = await Designation.findOne({ title: data.title });
-  if (existing) {
-    return next(new AppError('Designation already exists', 409));
-  }
-  const designation = await Designation.create(data);
-  res.status(201).json({
-    success: true,
-    message: 'Designation created successfully',
-    designation,
-  });
-};
-
-export const updateDesignation = async (req, res, next) => {
-  const { id } = req.params;
-  const data = req.validatedBody || req.body;
-  const designation = await Designation.findByIdAndUpdate(id, data, { new: true });
-  if (!designation) {
-    return next(new AppError('Designation not found', 404));
-  }
-  res.status(200).json({
-    success: true,
-    message: 'Designation updated',
-    designation,
-  });
-};
-
-export const deleteDesignation = async (req, res, next) => {
-  const { id } = req.params;
-  const designation = await Designation.findByIdAndDelete(id);
-  if (!designation) {
-    return next(new AppError('Designation not found', 404));
-  }
-  res.status(200).json({
-    success: true,
-    message: 'Designation deleted',
-  });
-};
-
-export const assignMemberPost = async (req, res, next) => {
-  const { id } = req.params;
-  const { assignedPost, postCategory, displayOrder, isPublishedOnTeam, photoUrl, bio, linkedinUrl, githubUrl } = req.body;
-
-  let user = null;
-  if (id.match(/^[0-9a-fA-F]{24}$/)) {
-    user = await User.findById(id);
-  }
-  if (!user) {
-    user = await User.findOne({ email: id.toLowerCase() });
-  }
-
-  if (!user) {
-    return next(new AppError('Member user not found', 404));
-  }
-
-  if (assignedPost !== undefined) user.assignedPost = assignedPost;
-  if (postCategory !== undefined) {
-    user.postCategory = postCategory;
-    if (postCategory === 'PRESIDENT') {
-      user.role = 'PRESIDENT';
-    } else if (postCategory === 'FACULTY') {
-      user.role = 'FACULTY';
-    }
-  }
-  if (displayOrder !== undefined) user.displayOrder = Number(displayOrder);
-  if (isPublishedOnTeam !== undefined) user.isPublishedOnTeam = Boolean(isPublishedOnTeam);
-  if (photoUrl) user.photoUrl = photoUrl;
-  if (bio !== undefined) user.bio = bio;
-  if (linkedinUrl !== undefined) user.linkedinUrl = linkedinUrl;
-  if (githubUrl !== undefined) user.githubUrl = githubUrl;
-  user.isApprovedMember = true;
-
-  await user.save();
-
-  // Sync to TeamMember
-  await TeamMember.findOneAndUpdate(
-    { email: user.email.toLowerCase() },
-    {
-      name: user.name,
-      email: user.email.toLowerCase(),
-      role: user.assignedPost,
-      designation: user.assignedPost,
-      tier:
-        user.postCategory === 'EXECUTION_TEAM'
-          ? 'EXECUTIVE'
-          : user.postCategory === 'MEMBER'
-          ? 'COMMITTEE'
-          : user.postCategory,
-      displayOrder: user.displayOrder,
-      photoUrl: user.photoUrl,
-      bio: user.bio,
-      linkedinUrl: user.linkedinUrl,
-      githubUrl: user.githubUrl,
-      isPublished: user.isPublishedOnTeam,
-      isActive: true,
-      isCurrent: true,
-    },
-    { upsert: true }
-  );
-
-  res.status(200).json({
-    success: true,
-    message: `Post "${user.assignedPost}" assigned to ${user.name}`,
-    member: user.toSafeObject(),
-    user: user.toSafeObject(),
-  });
 };

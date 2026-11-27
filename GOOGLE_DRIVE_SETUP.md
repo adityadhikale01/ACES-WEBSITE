@@ -1,94 +1,34 @@
-# ACES KBTCOE — Google Drive API Media Integration Guide
+# ACES KBTCOE — Google Drive & Audit Media Storage Guide
 
-This guide documents the architecture, configuration steps, and security guidelines for integrating Google Drive as a secondary or auxiliary media asset store for the **ACES KBTCOE** departmental website.
-
----
-
-## 1. Architecture Overview
-
-```
-               ┌────────────────────────────────────────────────────────┐
-               │              ACES KBTCOE Web Application               │
-               └──────────────────────────┬─────────────────────────────┘
-                                          │
-                  ┌───────────────────────┴───────────────────────┐
-                  ▼                                               ▼
-     ┌────────────────────────┐                      ┌────────────────────────┐
-     │  Cloudinary CDN Engine │                      │    Google Drive API    │
-     │  (Optimized Delivery)  │                      │   (Auxiliary Archive)  │
-     └────────────────────────┘                      └────────────────────────┘
-```
-
-1. **Cloudinary CDN (Primary):** Serves real-time optimized, responsive, modern WebP/AVIF images and streaming video clips directly to students and visitors.
-2. **Google Drive API (Auxiliary/Archive):** Allows departmental faculty coordinators and student media leads to synchronize raw, high-resolution DSLR photos directly from Google Drive folders without needing to upload gigabytes through web forms.
+This guide covers BOTH Google Drive integrations used by **ACES KBTCOE**:
+1. **Past Events Gallery Archives (`/gallery`):** Public shared Google Drive folder links attached to albums.
+2. **Permanent Payment Audit Vault (`backend/utils/googleDriveService.js`):** Automatically storing payment screenshots, verified total revenue CSVs, and attendance records directly in the **Google Drive of the Gmail account used for sending emails (`SMTP_USER`)**.
 
 ---
 
-## 2. Google Cloud Platform (GCP) Setup Steps
+## 1. Public Event Gallery: Adding a Shared Google Drive Folder Link
 
-### Step 1: Create a Google Cloud Project
-1. Navigate to the [Google Cloud Console](https://console.cloud.google.com/).
-2. Click **Select a project** > **New Project**.
-3. Set **Project Name** to: `ACES-KBTCOE-Media`.
-4. Click **Create**.
+Admins (`SUPER_ADMIN` or `ADMIN`) can attach any shared Google Drive folder inside the **Admin Control Panel**:
 
-### Step 2: Enable the Google Drive API
-1. In the GCP Console navigation menu, go to **APIs & Services** > **Library**.
-2. Search for **Google Drive API**.
-3. Select it and click **Enable**.
-
-### Step 3: Create a Service Account
-1. Go to **APIs & Services** > **Credentials**.
-2. Click **Create Credentials** > **Service Account**.
-3. Provide service account details:
-   - **Service account name**: `aces-drive-uploader`
-   - **Service account ID**: `aces-drive-uploader@aces-kbtcoe-media.iam.gserviceaccount.com`
-   - **Description**: `ACES KBTCOE automated gallery media sync agent`
-4. Click **Create and Continue**, then click **Done**.
-
-### Step 4: Generate Service Account Key (JSON)
-1. In the **Service Accounts** list, click on the newly created service account.
-2. Go to the **Keys** tab > **Add Key** > **Create new key**.
-3. Select **JSON** and click **Create**.
-4. A `.json` credentials file will download to your machine.
-5. **Security Precaution:** Never commit this JSON file to version control. Keep it in `server/credentials/google-service-account.json` (which is included in `.gitignore`).
+1. Upload your full event photo/video folder to Google Drive (`aces.kbtcoe@gmail.com` or committee account).
+2. Right-click the folder -> **Share** -> Under **General access**, select **Anyone with the link -> Viewer**.
+3. Copy the folder URL (e.g. `https://drive.google.com/drive/folders/1aBcDeFgHiJkLmNoPqRsTuVwXyZ123456`).
+4. In the Admin Panel -> **Event Gallery** -> **New Event Album** (or **Add to Gallery** inside Past Events):
+   - Paste the URL into **Google Drive Photos Link (Optional)** and upload highlight photos/videos (`JPG, JPEG, PNG, WEBP, MP4, WEBM`, max `50 MB`).
+5. Visitors opening that album on `/gallery` get a smooth interactive image slider + lightbox plus an **Open Full Photos in Google Drive** button.
 
 ---
 
-## 3. Google Drive Folder Delegation
+## 2. Permanent Audit Storage on Email Account's Gmail Drive
 
-To grant the service account read and upload access to the club's Google Drive folder:
+For departmental financial audits, closing any paid event preserves `isPaid`, `fee`, all attendance records, total verified revenue, and every uploaded payment screenshot (`PaymentProof.receiptData` binary in MongoDB + optional direct Gmail Google Drive sync).
 
-1. Open [Google Drive](https://drive.google.com/) with the departmental club account (`aces.kbtcoe@gmail.com`).
-2. Create a dedicated folder: `ACES Website Gallery Media`.
-3. Right-click the folder > **Share**.
-4. In the "Add people or groups" field, paste the **Service Account Email**:
-   ```
-   aces-drive-uploader@aces-kbtcoe-media.iam.gserviceaccount.com
-   ```
-5. Set permission role to **Editor** (to allow both reading and uploading).
-6. Copy the **Folder ID** from the browser URL:
-   ```
-   https://drive.google.com/drive/folders/1aBcDeFgHiJkLmNoPqRsTuVwXyZ123456
-                                           └─── THIS IS YOUR FOLDER_ID ───┘
-   ```
+Because standard GCP Service Accounts have 0 GB storage quota on personal `@gmail.com` drives, ACES uses either:
 
----
+1. **Google Apps Script Web App Bridge (`GOOGLE_DRIVE_APPS_SCRIPT_URL`) — Recommended (2 Minutes, Zero GCP Billing):**
+   - Deployed directly inside the sender Gmail account (`SMTP_USER`), storing receipt images and CSV audit summaries in `ACES_Event_Audit_Records/ACES_<EVENT_CODE>_Audit/` under that exact Gmail account's Drive.
+   - Step-by-step paste-ready `Code.gs` script is documented in **[PRODUCTION_GUIDE.md](PRODUCTION_GUIDE.md#d-gmail-account-google-drive-setup-permanent-payment-screenshots--audit-archive)** and can be pasted inside **Admin Panel -> Website Contents -> Email Sender (SMTP) & Gmail Google Drive Payment Audit Storage**.
+2. **Google Drive API v3 OAuth2 Refresh Token (`GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET`, `GOOGLE_DRIVE_REFRESH_TOKEN`):**
+   - Exchanges an OAuth2 refresh token owned by the sender Gmail user to create subfolders and stream receipts/CSVs straight into Drive via `backend/utils/googleDriveService.js`.
 
-## 4. Environment Variables Configuration
-
-Add the following keys to your `server/.env` file:
-
-```env
-# Google Drive API Auxiliary Integration
-GOOGLE_DRIVE_FOLDER_ID="1aBcDeFgHiJkLmNoPqRsTuVwXyZ123456"
-GOOGLE_APPLICATION_CREDENTIALS="credentials/google-service-account.json"
-```
-
----
-
-## 5. Security & Best Practices
-
-1. **Least Privilege:** Limit the Service Account's access only to the dedicated `ACES Website Gallery Media` folder. Do not grant access to institution-wide folders.
-2. **Access Control:** Do not expose raw Google Drive file IDs or service account tokens to frontend visitors.
-3. **Caching:** Always cache fetched asset URLs to avoid hitting Google Drive API rate limits (12,000 queries/minute per project).
+Never commit OAuth tokens or webhook secrets to Git (`backend/.env` and `backend/credentials/` are ignored in `.gitignore`).

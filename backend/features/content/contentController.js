@@ -3,27 +3,56 @@ import { AppError } from '../../utils/AppError.js';
 import { saveUploadedFile } from '../../utils/fileStorage.js';
 import { clearTransporterCache, sendTestEmail } from '../../utils/emailService.js';
 
+const DEFAULT_BRANDING = {
+  clubName: 'ACES KBTCOE',
+  fullName: "Association of Computer Engineering Students'",
+  tagline: 'Where Ideas Meet Innovation.',
+  heroDescription:
+    'Discover departmental activities, technical workshops, competitive hackathons, and the engineering student community that makes ACES KBTCOE happen.',
+  academicYear: '2026 - 27',
+  logoUrl: '/assets/aces-logo.jpeg',
+  groupPhotoUrl: '/assets/aces-team.jpg',
+  department: 'Department of Computer Engineering',
+  college: "MVPS's K.B.T. College of Engineering, Nashik",
+  contactEmail: 'aces.kbtcoe@gmail.com',
+  presidentEmail: 'aces.kbtcoe@gmail.com',
+  contactPhone: '+91 253 2571439',
+  officeAddress:
+    "ACES Cabin, Department of Computer Engineering, MVPS's KBT College of Engineering, Udoji Maratha Boarding Campus, Gangapur Road, Nashik - 422013, Maharashtra.",
+  workingHours: 'Mon - Fri: 9:30 AM to 5:00 PM | Sat: 9:30 AM to 1:30 PM',
+  instagramUrl: '',
+  linkedinUrl: '',
+  githubUrl: '',
+};
+
+const DEFAULT_CONTACT_DETAILS = {
+  email: 'aces.kbtcoe@gmail.com',
+  presidentEmail: 'aces.kbtcoe@gmail.com',
+  phone: '+91 253 2571439',
+  address:
+    "ACES Cabin, Department of Computer Engineering, MVPS's KBT College of Engineering, Udoji Maratha Boarding Campus, Gangapur Road, Nashik - 422013, Maharashtra.",
+  workingHours: 'Monday to Friday: 9:30 AM to 5:00 PM | Saturday: 9:30 AM to 1:30 PM',
+  instagramUrl: '',
+  linkedinUrl: '',
+  githubUrl: '',
+};
+
 export const getContentByKey = async (req, res) => {
   const { key } = req.params;
   let content = await SiteContent.findOne({ key });
 
   if (!content) {
     if (key === 'branding') {
-      content = {
-        key: 'branding',
-        data: {
-          clubName: 'ACES KBTCOE',
-          fullName: "Association of Computer Engineering Students'",
-          tagline: 'Where Ideas Meet Innovation.',
-          logoUrl: '/assets/aces-logo.jpeg',
-          groupPhotoUrl: '/assets/aces-team.jpg',
-          department: 'Department of Computer Engineering',
-          college: "MVPS's K.B.T. College of Engineering, Nashik",
-        },
-      };
+      content = { key: 'branding', data: DEFAULT_BRANDING };
+    } else if (key === 'contact_details') {
+      content = { key: 'contact_details', data: DEFAULT_CONTACT_DETAILS };
     } else {
       content = { key, data: {} };
     }
+  } else if (key === 'branding') {
+    content = { key: 'branding', data: { ...DEFAULT_BRANDING, ...content.data } };
+  } else if (key === 'contact_details') {
+    content = { key: 'contact_details', data: { ...DEFAULT_CONTACT_DETAILS, ...content.data } };
   }
 
   res.status(200).json({
@@ -43,6 +72,25 @@ export const updateContentByKey = async (req, res) => {
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );
 
+  // Sync branding <-> contact_details if updated in unified branding form
+  if (key === 'branding' && data) {
+    const contactPayload = {
+      email: data.contactEmail || DEFAULT_CONTACT_DETAILS.email,
+      presidentEmail: data.presidentEmail || data.contactEmail || DEFAULT_CONTACT_DETAILS.presidentEmail,
+      phone: data.contactPhone || DEFAULT_CONTACT_DETAILS.phone,
+      address: data.officeAddress || DEFAULT_CONTACT_DETAILS.address,
+      workingHours: data.workingHours || DEFAULT_CONTACT_DETAILS.workingHours,
+      instagramUrl: data.instagramUrl || '',
+      linkedinUrl: data.linkedinUrl || '',
+      githubUrl: data.githubUrl || '',
+    };
+    await SiteContent.findOneAndUpdate(
+      { key: 'contact_details' },
+      { data: contactPayload, updatedBy: req.userId },
+      { upsert: true, new: true }
+    );
+  }
+
   if (key === 'email_settings') {
     clearTransporterCache();
   }
@@ -55,7 +103,7 @@ export const updateContentByKey = async (req, res) => {
 };
 
 export const sendTestEmailHandler = async (req, res, next) => {
-  const { to, recipient, customSubject, customMessage, message } = req.body;
+  const { to, recipient, customSubject, customMessage, message } = req.validatedBody || req.body;
   const targetEmail = to || recipient;
   if (!targetEmail) {
     return next(new AppError('Recipient email address (to) is required', 400));
@@ -90,18 +138,11 @@ export const uploadContentImage = async (req, res, next) => {
   try {
     const imageUrl = await saveUploadedFile(file, 'branding');
 
-    // Optionally auto-update branding if type parameter is provided
     const type = req.query.type || req.body?.type;
     if (type === 'groupPhoto' || type === 'logo') {
       const field = type === 'groupPhoto' ? 'groupPhotoUrl' : 'logoUrl';
       const existing = await SiteContent.findOne({ key: 'branding' });
-      const currentData = existing?.data || {
-        clubName: 'ACES KBTCOE',
-        fullName: "Association of Computer Engineering Students'",
-        tagline: 'Where Ideas Meet Innovation.',
-        logoUrl: '/assets/aces-logo.jpeg',
-        groupPhotoUrl: '/assets/aces-team.jpg',
-      };
+      const currentData = { ...DEFAULT_BRANDING, ...(existing?.data || {}) };
       currentData[field] = imageUrl;
       await SiteContent.findOneAndUpdate(
         { key: 'branding' },

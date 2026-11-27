@@ -6,7 +6,6 @@ import bcrypt from 'bcryptjs';
 import User from '../features/auth/userModel.js';
 import Event from '../features/events/eventModel.js';
 import TeamMember from '../features/team/teamModel.js';
-import Designation from '../features/team/designationModel.js';
 import { Album, MediaItem } from '../features/gallery/galleryModel.js';
 import Activity from '../features/activities/activityModel.js';
 import SiteContent from '../features/content/contentModel.js';
@@ -25,79 +24,44 @@ export const seedDatabase = async () => {
 
   console.log('[Seed] Seeding all 17 authentic ACES Committee members, events, gallery, and administrative accounts...');
 
-  // 1. Seed Real-Life Role-Based Administrative Accounts
-  const adminPasswordHash = await bcrypt.hash('AcesAdmin@2026', 10);
-  const facultyPasswordHash = await bcrypt.hash('AcesFaculty@2026', 10);
-  const presidentPasswordHash = await bcrypt.hash('AcesPresident@2026', 10);
+  // 1. Seed Strictly 2-Role Admin Accounts (SUPER_ADMIN & ADMIN)
+  // Remove any legacy non-admin member/faculty/president login accounts
+  await User.deleteMany({ role: { $nin: ['SUPER_ADMIN', 'ADMIN'] } });
+
+  const superAdminPasswordHash = await bcrypt.hash('AcesAdmin@2026', 10);
+  const eventAdminPasswordHash = await bcrypt.hash('AcesEvent@2026', 10);
 
   const superAdmin = await User.findOneAndUpdate(
     { email: 'aces.kbtcoe@gmail.com' },
     {
-      name: 'ACES Superadmin & Lead Coordinator',
-      fullName: 'ACES Superadmin & Lead Coordinator',
+      name: 'ACES Superadmin',
+      fullName: 'ACES Superadmin',
       email: 'aces.kbtcoe@gmail.com',
-      passwordHash: adminPasswordHash,
+      passwordHash: superAdminPasswordHash,
       role: 'SUPER_ADMIN',
       department: 'Computer Engineering',
-      academicYear: 'FACULTY',
       phone: '+91 253 2571439',
-      isApprovedMember: true,
       isActive: true,
     },
     { upsert: true, new: true }
   );
 
   await User.findOneAndUpdate(
-    { email: 'faculty.aces@kbtcoe.org' },
+    { email: 'events.admin@kbtcoe.org' },
     {
-      name: 'Prof. Faculty Coordinator',
-      fullName: 'Prof. Faculty Coordinator',
-      email: 'faculty.aces@kbtcoe.org',
-      passwordHash: facultyPasswordHash,
-      role: 'FACULTY',
+      name: 'ACES Event Operations Admin',
+      fullName: 'ACES Event Operations Admin',
+      email: 'events.admin@kbtcoe.org',
+      passwordHash: eventAdminPasswordHash,
+      role: 'ADMIN',
       department: 'Computer Engineering',
-      academicYear: 'FACULTY',
       phone: '+91 253 2571439',
-      isApprovedMember: true,
       isActive: true,
     },
     { upsert: true }
   );
 
-  await User.findOneAndUpdate(
-    { email: 'president.aces@kbtcoe.org' },
-    {
-      name: 'Aditya Dhikale (Club President)',
-      fullName: 'Aditya Dhikale (Club President)',
-      email: 'president.aces@kbtcoe.org',
-      passwordHash: presidentPasswordHash,
-      role: 'PRESIDENT',
-      department: 'Computer Engineering',
-      academicYear: 'BE',
-      phone: '+91 98765 43210',
-      isApprovedMember: true,
-      isActive: true,
-    },
-    { upsert: true }
-  );
-
-  // 2. Official Designations
-  const designationsData = [
-    { title: 'Faculty Coordinator', tier: 'FACULTY', category: 'FACULTY', displayOrder: 1 },
-    { title: 'Club President', tier: 'PRESIDENT', category: 'LEADERSHIP', displayOrder: 2 },
-    { title: 'Vice President', tier: 'VICE_PRESIDENT', category: 'LEADERSHIP', displayOrder: 3 },
-    { title: 'Treasurer', tier: 'EXECUTIVE', category: 'LEADERSHIP', displayOrder: 4 },
-    { title: 'Event Coordinator', tier: 'EXECUTIVE', category: 'OPERATIONS', displayOrder: 5 },
-    { title: 'Technical Lead', tier: 'EXECUTIVE', category: 'TECHNICAL', displayOrder: 6 },
-    { title: 'Publicity & Media Head', tier: 'EXECUTIVE', category: 'CREATIVE', displayOrder: 7 },
-    { title: 'Committee Member', tier: 'COMMITTEE', category: 'COMMITTEE', displayOrder: 8 },
-  ];
-
-  for (const d of designationsData) {
-    await Designation.findOneAndUpdate({ title: d.title }, d, { upsert: true });
-  }
-
-  // 3. All 17 Verified Committee Members (Real ACES KBTCOE Committee 2026-27)
+  // 2. All 17 Verified Committee Members (Real ACES KBTCOE Committee 2026-27)
   const teamData = [
     {
       name: 'Aditya Dhikale',
@@ -330,47 +294,11 @@ export const seedDatabase = async () => {
     },
   ];
 
-  const defaultMemberPasswordHash = await bcrypt.hash('AcesMember@2026', 10);
+  // Team Members live purely in TeamMember collection (Administered in hierarchy by Superadmin only)
   for (const m of teamData) {
-    const slugName = m.name.toLowerCase().replace(/[^a-z0-9]/g, '.');
-    const memberEmail = m.email || `${slugName}@kbtcoe.org`;
-
-    const cat =
-      m.tier === 'PRESIDENT'
-        ? 'PRESIDENT'
-        : m.tier === 'VICE_PRESIDENT'
-        ? 'VICE_PRESIDENT'
-        : m.tier === 'EXECUTIVE'
-        ? 'EXECUTION_TEAM'
-        : 'MEMBER';
-
-    await User.findOneAndUpdate(
-      { email: memberEmail },
-      {
-        name: m.name,
-        fullName: m.name,
-        email: memberEmail,
-        passwordHash: defaultMemberPasswordHash,
-        role: ['PRESIDENT', 'VICE_PRESIDENT'].includes(m.tier) ? m.tier : 'MEMBER',
-        department: m.department || 'Computer Engineering',
-        academicYear: m.academicYear || 'TE',
-        photoUrl: m.photoUrl,
-        bio: m.bio || '',
-        linkedinUrl: m.linkedinUrl || '',
-        githubUrl: m.githubUrl || '',
-        assignedPost: m.designation || m.role,
-        postCategory: cat,
-        displayOrder: m.displayOrder || 100,
-        isApprovedMember: true,
-        isActive: true,
-        isPublishedOnTeam: true,
-      },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
-    );
-
     await TeamMember.findOneAndUpdate(
       { name: m.name },
-      { ...m, email: memberEmail, isCurrent: true, isActive: true, isPublished: true },
+      { ...m, isCurrent: true, isActive: true, isPublished: true },
       { upsert: true, setDefaultsOnInsert: true }
     );
   }
@@ -503,7 +431,8 @@ export const seedDatabase = async () => {
     description: 'ACES KBTCOE students and faculty conducted an inspiring community outreach initiative at Kachurli Ashram Shala, conducting computer fundamentals workshops, educational sessions, and sharing knowledge.',
     category: 'SOCIAL_INITIATIVE',
     coverMediaUrl: '/assets/events/Kachurli_Ashram_Shala_Event.jpg',
-    coverMediaType: 'IMAGE',
+    coverImageUrl: '/assets/events/Kachurli_Ashram_Shala_Event.jpg',
+    driveLink: '',
     media: [
       {
         url: '/assets/events/Kachurli_Ashram_Shala_Event.jpg',
@@ -588,10 +517,20 @@ export const seedDatabase = async () => {
         clubName: 'ACES KBTCOE',
         fullName: "Association of Computer Engineering Students'",
         tagline: 'Where Ideas Meet Innovation.',
+        heroDescription:
+          'Discover departmental activities, technical workshops, competitive hackathons, and the engineering student community that makes ACES KBTCOE happen.',
         department: 'Department of Computer Engineering',
         college: "MVPS's K.B.T. College of Engineering, Nashik",
         contactEmail: 'aces.kbtcoe@gmail.com',
-        academicYear: '2026-27',
+        presidentEmail: 'aces.kbtcoe@gmail.com',
+        contactPhone: '+91 253 2571439',
+        officeAddress:
+          "ACES Cabin, Department of Computer Engineering, MVPS's KBTCOE, Udoji Maratha Boarding Campus, Gangapur Road, Nashik - 422013, Maharashtra.",
+        workingHours: 'Mon - Fri: 9:30 AM to 5:00 PM | Sat: 9:30 AM to 1:30 PM',
+        instagramUrl: '',
+        linkedinUrl: '',
+        githubUrl: '',
+        academicYear: '2026 - 27',
       };
     } else if (key === 'club_stats') {
       data = {
@@ -610,8 +549,14 @@ export const seedDatabase = async () => {
     } else if (key === 'contact_details') {
       data = {
         email: 'aces.kbtcoe@gmail.com',
+        presidentEmail: 'aces.kbtcoe@gmail.com',
         phone: '+91 253 2571439',
-        address: "Department of Computer Engineering, MVPS's KBTCOE, Udoji Maratha Boarding Campus, Gangapur Road, Nashik - 422013, Maharashtra.",
+        address:
+          "ACES Cabin, Department of Computer Engineering, MVPS's KBTCOE, Udoji Maratha Boarding Campus, Gangapur Road, Nashik - 422013, Maharashtra.",
+        workingHours: 'Monday to Friday: 9:30 AM to 5:00 PM | Saturday: 9:30 AM to 1:30 PM',
+        instagramUrl: '',
+        linkedinUrl: '',
+        githubUrl: '',
       };
     } else if (key === 'about_info') {
       data = {
@@ -619,7 +564,11 @@ export const seedDatabase = async () => {
         mission: 'To organize hands-on technical workshops, competitive hackathons, industry sessions, and peer learning circles that bridge classroom curriculum with industry reality.',
       };
     }
-    await SiteContent.findOneAndUpdate({ key }, { key, data }, { upsert: true });
+    await SiteContent.findOneAndUpdate(
+      { key },
+      { $setOnInsert: { key, data } },
+      { upsert: true }
+    );
   }
 
   console.log('✅ [Seed] Successfully seeded all authentic ACES data into MongoDB!');

@@ -21,6 +21,14 @@ const mediaItemSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+    altText: {
+      type: String,
+      trim: true,
+    },
+    isFeatured: {
+      type: Boolean,
+      default: false,
+    },
     displayOrder: {
       type: Number,
       default: 100,
@@ -46,6 +54,11 @@ const albumSchema = new mongoose.Schema(
       trim: true,
       index: true,
     },
+    category: {
+      type: String,
+      trim: true,
+      default: 'EVENT',
+    },
     description: {
       type: String,
       trim: true,
@@ -62,9 +75,22 @@ const albumSchema = new mongoose.Schema(
       type: String,
       default: '/assets/aces-team.jpg',
     },
+    coverImageUrl: {
+      type: String,
+      default: '/assets/aces-team.jpg',
+    },
+    driveLink: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     isPublished: {
       type: Boolean,
       default: true,
+    },
+    displayOrder: {
+      type: Number,
+      default: 100,
     },
     mediaCount: {
       type: Number,

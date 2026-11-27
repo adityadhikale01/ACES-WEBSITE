@@ -1,13 +1,17 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 
-export const USER_ROLES = ['SUPER_ADMIN', 'ADMIN', 'FACULTY', 'PRESIDENT', 'MEMBER', 'VISITOR'];
+export const USER_ROLES = ['SUPER_ADMIN', 'ADMIN'];
 
 const userSchema = new mongoose.Schema(
   {
     name: {
       type: String,
       required: true,
+      trim: true,
+    },
+    fullName: {
+      type: String,
       trim: true,
     },
     email: {
@@ -25,7 +29,7 @@ const userSchema = new mongoose.Schema(
     role: {
       type: String,
       enum: USER_ROLES,
-      default: 'MEMBER',
+      default: 'ADMIN',
       index: true,
     },
     department: {
@@ -33,63 +37,9 @@ const userSchema = new mongoose.Schema(
       default: 'Computer Engineering',
       trim: true,
     },
-    academicYear: {
-      type: String,
-      trim: true,
-    },
-    prn: {
-      type: String,
-      sparse: true,
-      trim: true,
-    },
     phone: {
       type: String,
       trim: true,
-    },
-    photoUrl: {
-      type: String,
-      default: '/assets/aces-team.jpg',
-    },
-    bio: {
-      type: String,
-      trim: true,
-      default: '',
-    },
-    linkedinUrl: {
-      type: String,
-      trim: true,
-      default: '',
-    },
-    githubUrl: {
-      type: String,
-      trim: true,
-      default: '',
-    },
-    isApprovedMember: {
-      type: Boolean,
-      default: false,
-      index: true,
-    },
-    assignedPost: {
-      type: String,
-      trim: true,
-      default: 'ACES Member',
-    },
-    postCategory: {
-      type: String,
-      enum: ['PRESIDENT', 'VICE_PRESIDENT', 'EXECUTION_TEAM', 'MEMBER', 'FACULTY'],
-      default: 'MEMBER',
-      index: true,
-    },
-    displayOrder: {
-      type: Number,
-      default: 100,
-      index: true,
-    },
-    isPublishedOnTeam: {
-      type: Boolean,
-      default: true,
-      index: true,
     },
     isActive: {
       type: Boolean,
@@ -113,22 +63,13 @@ userSchema.methods.toSafeObject = function () {
     id: this._id.toString(),
     _id: this._id.toString(),
     name: this.name,
-    fullName: this.name,
+    fullName: this.fullName || this.name,
     email: this.email,
     role: this.role,
     department: this.department,
-    academicYear: this.academicYear,
-    prn: this.prn,
-    phone: this.phone,
-    photoUrl: this.photoUrl || '/assets/aces-team.jpg',
-    bio: this.bio || '',
-    linkedinUrl: this.linkedinUrl || '',
-    githubUrl: this.githubUrl || '',
-    assignedPost: this.assignedPost || (this.role === 'PRESIDENT' ? 'President' : 'ACES Member'),
-    postCategory: this.postCategory || (this.role === 'PRESIDENT' ? 'PRESIDENT' : 'MEMBER'),
-    displayOrder: this.displayOrder || 100,
-    isPublishedOnTeam: this.isPublishedOnTeam ?? true,
-    isApprovedMember: Boolean(this.isApprovedMember || ['SUPER_ADMIN', 'ADMIN', 'FACULTY', 'PRESIDENT'].includes(this.role)),
+    phone: this.phone || '',
+    isActive: this.isActive,
+    lastLoginAt: this.lastLoginAt,
     createdAt: this.createdAt,
   };
 };

@@ -1,25 +1,59 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowUpRight, Award, Shield } from 'lucide-react';
-import { api } from '../../services/api.js';
+import { ArrowUpRight, GraduationCap, Shield } from 'lucide-react';
+import { api, resolveMediaUrl } from '../../services/api.js';
 
 export const TeamPreview = () => {
   const [groupPhotoUrl, setGroupPhotoUrl] = useState('/assets/aces-team.jpg');
+  const [academicYear, setAcademicYear] = useState('2026-27');
+  const [staffCoordinators, setStaffCoordinators] = useState([]);
+  const [president, setPresident] = useState({
+    name: 'Aditya Dhikale',
+    designation: 'President',
+    academicYear: 'BE',
+    department: 'Computer Engineering',
+    photoUrl: '/assets/members/President.jpeg',
+  });
 
   useEffect(() => {
-    const fetchBranding = async () => {
-      try {
-        const res = await api.content.get('branding');
-        if (res.success && res.data?.groupPhotoUrl) {
-          setGroupPhotoUrl(res.data.groupPhotoUrl);
-        }
-      } catch {
-        // Fallback to /assets/aces-team.jpg
+    Promise.all([
+      api.content.get('branding').catch(() => ({ success: false })),
+      api.team.getAll().catch(() => ({ success: false })),
+    ]).then(([brandRes, teamRes]) => {
+      if (brandRes.success && brandRes.data) {
+        if (brandRes.data.groupPhotoUrl) setGroupPhotoUrl(brandRes.data.groupPhotoUrl);
+        if (brandRes.data.academicYear) setAcademicYear(brandRes.data.academicYear);
       }
-    };
-    fetchBranding();
+      if (teamRes.success && teamRes.team) {
+        if (Array.isArray(teamRes.team.faculty)) {
+          setStaffCoordinators(teamRes.team.faculty);
+        }
+        if (teamRes.team.president) {
+          setPresident(teamRes.team.president);
+        } else if (Array.isArray(teamRes.team.presidents) && teamRes.team.presidents.length > 0) {
+          setPresident(teamRes.team.presidents[0]);
+        }
+      } else if (teamRes.success && Array.isArray(teamRes.members)) {
+        setStaffCoordinators(teamRes.members.filter((m) => m.tier === 'FACULTY'));
+        const pres = teamRes.members.find((m) => m.tier === 'PRESIDENT');
+        if (pres) setPresident(pres);
+      }
+    });
   }, []);
+
+  const displayedCoordinators =
+    staffCoordinators.length > 0
+      ? staffCoordinators
+      : [
+          {
+            name: 'Prof. Staff Coordinator',
+            designation: 'Faculty / Staff Coordinator',
+            department: 'Computer Engineering',
+            academicYear: 'FACULTY',
+            photoUrl: '/assets/aces-team.jpg',
+          },
+        ];
 
   return (
     <section className="py-24 bg-navy-900/90 relative border-t border-slate-800/80">
@@ -30,37 +64,40 @@ export const TeamPreview = () => {
               <span>03 • THE PEOPLE BEHIND ACES</span>
             </div>
             <h2 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
-              Committee <span className="text-gradient">Team 2026-27</span>
+              Committee <span className="text-gradient">Leadership {academicYear}</span>
             </h2>
           </div>
           <Link
             to="/team"
             className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-electric-cyan hover:text-white transition-colors"
           >
-            <span>View All Committee Members</span>
+            <span>View Full Hierarchy Directory</span>
             <ArrowUpRight size={15} />
           </Link>
         </div>
 
-        {/* Group Photo Feature Card */}
+        {/* Group Photo + Staff Coordinator & President Only */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center mb-16">
           <motion.div
             initial={{ opacity: 0, scale: 0.96 }}
             whileInView={{ opacity: 1, scale: 1 }}
             viewport={{ once: true }}
             transition={{ duration: 0.6 }}
-            className="lg:col-span-8 rounded-3xl overflow-hidden border border-white/10 bg-navy-850/80 p-3 shadow-2xl"
+            className="lg:col-span-7 rounded-3xl overflow-hidden border border-white/10 bg-navy-850/80 p-3 shadow-2xl"
           >
             <div className="relative rounded-2xl overflow-hidden aspect-[16/9] bg-navy-900 group">
               <img
-                src={groupPhotoUrl}
-                alt="ACES KBTCOE Full Committee 2026-27"
+                src={resolveMediaUrl(groupPhotoUrl) || '/assets/aces-team.jpg'}
+                alt="ACES KBTCOE Full Committee"
+                onError={(e) => {
+                  e.currentTarget.src = '/assets/aces-team.jpg';
+                }}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-navy-950/90 via-transparent to-transparent" />
               <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between text-xs">
                 <span className="bg-navy-900/90 backdrop-blur-md px-3.5 py-1.5 rounded-lg border border-white/10 text-white font-medium">
-                  Official ACES 2026-27 Group Photograph
+                  Official ACES Group Photograph
                 </span>
                 <span className="text-[11px] text-slate-300 font-semibold hidden sm:inline-block">
                   KBTCOE Campus • Department of Computer Engineering
@@ -69,62 +106,75 @@ export const TeamPreview = () => {
             </div>
           </motion.div>
 
-          {/* Core Leadership Highlight */}
-          <div className="lg:col-span-4 space-y-4">
+          {/* Staff Coordinator & President Highlight (Dynamically Managed) */}
+          <div className="lg:col-span-5 space-y-4">
+            {/* Staff / Faculty Coordinator Card(s) */}
+            {displayedCoordinators.map((coord, idx) => (
+              <motion.div
+                key={coord._id || `coord-${idx}`}
+                initial={{ opacity: 0, x: 20 }}
+                whileInView={{ opacity: 1, x: 0 }}
+                viewport={{ once: true }}
+                transition={{ duration: 0.5, delay: idx * 0.08 }}
+                className="glass-card p-5 rounded-2xl border border-emerald-500/25 flex items-center gap-4"
+              >
+                <div className="w-20 h-20 rounded-2xl overflow-hidden bg-navy-800 border-2 border-emerald-500/40 flex-shrink-0">
+                  <img
+                    src={resolveMediaUrl(coord.photoUrl) || '/assets/aces-team.jpg'}
+                    alt={`${coord.name} - ${coord.designation || 'Staff Coordinator'}`}
+                    onError={(e) => {
+                      e.currentTarget.src = '/assets/aces-team.jpg';
+                    }}
+                    className="w-full h-full object-cover object-top"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-400 mb-0.5">
+                    <GraduationCap size={12} />
+                    <span>{coord.designation || 'Staff Coordinator'}</span>
+                  </div>
+                  <h4 className="text-base font-bold text-white truncate">{coord.name}</h4>
+                  <p className="text-xs text-slate-400 truncate">
+                    {coord.department || 'Department of Computer Engineering'}
+                  </p>
+                </div>
+              </motion.div>
+            ))}
+
             {/* President Card */}
             <motion.div
               initial={{ opacity: 0, x: 20 }}
               whileInView={{ opacity: 1, x: 0 }}
               viewport={{ once: true }}
-              transition={{ duration: 0.5 }}
-              className="glass-card p-5 rounded-2xl border border-white/10 flex items-center gap-4"
+              transition={{ duration: 0.5, delay: 0.12 }}
+              className="glass-card p-5 rounded-2xl border border-electric-blue/30 flex items-center gap-4"
             >
-              <div className="w-16 h-16 rounded-xl overflow-hidden bg-navy-800 border border-white/10 flex-shrink-0">
+              <div className="w-20 h-20 rounded-2xl overflow-hidden bg-navy-800 border-2 border-electric-blue/40 flex-shrink-0">
                 <img
-                  src="/assets/members/President.jpeg"
-                  alt="Aditya Dhikale - President"
-                  className="w-full h-full object-cover"
+                  src={resolveMediaUrl(president.photoUrl) || '/assets/members/President.jpeg'}
+                  alt={`${president.name} - President`}
+                  onError={(e) => {
+                    e.currentTarget.src = '/assets/members/President.jpeg';
+                  }}
+                  className="w-full h-full object-cover object-top"
                 />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-electric-cyan mb-0.5">
-                  <Shield size={11} />
-                  <span>PRESIDENT</span>
+                  <Shield size={12} />
+                  <span>{president.designation || 'ACES President'}</span>
                 </div>
-                <h4 className="text-base font-bold text-white truncate">Aditya Dhikale</h4>
-                <p className="text-xs text-slate-400">BE Computer Engineering</p>
-              </div>
-            </motion.div>
-
-            {/* Vice President Card */}
-            <motion.div
-              initial={{ opacity: 0, x: 20 }}
-              whileInView={{ opacity: 1, x: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5, delay: 0.1 }}
-              className="glass-card p-5 rounded-2xl border border-white/10 flex items-center gap-4"
-            >
-              <div className="w-16 h-16 rounded-xl overflow-hidden bg-navy-800 border border-white/10 flex-shrink-0">
-                <img
-                  src="/assets/members/VicePresident.png"
-                  alt="Sammpana Kasar - Vice President"
-                  className="w-full h-full object-cover"
-                />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-electric-cyan mb-0.5">
-                  <Award size={11} />
-                  <span>VICE PRESIDENT</span>
-                </div>
-                <h4 className="text-base font-bold text-white truncate">Sammpana Kasar</h4>
-                <p className="text-xs text-slate-400">BE Computer Engineering</p>
+                <h4 className="text-base font-bold text-white truncate">{president.name}</h4>
+                <p className="text-xs text-slate-400 truncate">
+                  {president.academicYear || 'BE'} • {president.department || 'Computer Engineering'}
+                </p>
               </div>
             </motion.div>
 
             {/* Meet Full Committee CTA */}
             <div className="p-5 rounded-2xl bg-white/5 border border-white/10 text-center space-y-2">
               <p className="text-xs text-slate-300">
-                Treasurers, Event Heads, Technical Coordinators, and Committee Members driving the club forward.
+                Explore the complete committee hierarchy — Vice Presidents, Execution Leads, Treasurers, and Members.
               </p>
               <Link
                 to="/team"

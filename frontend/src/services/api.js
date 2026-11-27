@@ -1,8 +1,27 @@
+import { getAccessToken } from '../auth/authStorage.js';
+
 const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
+
+const BACKEND_ORIGIN = /^https?:\/\//i.test(API_BASE)
+  ? API_BASE.replace(/\/api\/v1\/?$/, '')
+  : '';
+
+/**
+ * Resolves uploaded media paths (`/uploads/...`) against BACKEND_ORIGIN when frontend & backend are deployed on separate domains.
+ */
+export function resolveMediaUrl(url) {
+  if (!url) return '';
+  if (/^https?:\/\/|^data:|^blob:/i.test(url)) return url;
+  if (url.startsWith('/uploads/') && BACKEND_ORIGIN) {
+    return `${BACKEND_ORIGIN}${url}`;
+  }
+  return url;
+}
 
 export async function request(endpoint, options = {}) {
   const url = `${API_BASE}${endpoint}`;
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const token = getAccessToken();
 
   const defaultHeaders = isFormData
     ? {}
@@ -10,14 +29,23 @@ export async function request(endpoint, options = {}) {
         'Content-Type': 'application/json',
       };
 
-  const response = await fetch(url, {
-    ...options,
-    headers: {
-      ...defaultHeaders,
-      ...(options.headers || {}),
-    },
-    credentials: 'include',
-  });
+  if (token) {
+    defaultHeaders.Authorization = `Bearer ${token}`;
+  }
+
+  let response;
+  try {
+    response = await fetch(url, {
+      ...options,
+      headers: {
+        ...defaultHeaders,
+        ...(options.headers || {}),
+      },
+      credentials: 'include',
+    });
+  } catch {
+    throw new Error('Unable to connect to the server. Please verify your network and try again.');
+  }
 
   let data = {};
   try {
@@ -35,14 +63,11 @@ export async function request(endpoint, options = {}) {
 }
 
 export const api = {
-  // Auth
+  // Auth (Superadmin & Admin only)
   auth: {
-    register: (body) => request('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
     login: (body) => request('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
     logout: () => request('/auth/logout', { method: 'POST' }),
     me: () => request('/auth/me'),
-    updateProfile: (body) => request('/auth/profile', { method: 'PUT', body: JSON.stringify(body) }),
-    uploadProfilePhoto: (formData) => request('/auth/profile-photo', { method: 'POST', body: formData }),
     changePassword: (body) => request('/auth/change-password', { method: 'PUT', body: JSON.stringify(body) }),
   },
 
@@ -68,7 +93,7 @@ export const api = {
     uploadPaymentQr: (formData) => request('/events/upload-payment-qr', { method: 'POST', body: formData }),
   },
 
-  // Registrations
+  // Registrations (Visitor public registration + Admin operations desk)
   registrations: {
     register: (body) => {
       const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
@@ -77,8 +102,6 @@ export const api = {
         body: isForm ? body : JSON.stringify(body),
       });
     },
-    cancel: (id) => request(`/registrations/${id}`, { method: 'DELETE' }),
-    getMyRegistrations: () => request('/registrations/my'),
     getAttendees: (eventId) => request(`/registrations/event/${eventId}`),
     updateAttendance: (id, status) =>
       request(`/registrations/${id}/attendance`, { method: 'PATCH', body: JSON.stringify({ status }) }),
@@ -87,56 +110,63 @@ export const api = {
     scanCheckIn: (body) =>
       request('/registrations/scan-checkin', { method: 'POST', body: JSON.stringify(body) }),
     getExportUrl: (eventId) => `${API_BASE}/registrations/event/${eventId}/export`,
+    downloadAttendeesCSV: async (eventId, filename = 'attendees.csv') => {
+      const token = getAccessToken();
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      const res = await fetch(`${API_BASE}/registrations/event/${eventId}/export`, {
+        method: 'GET',
+        headers,
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        let msg = `Failed to export CSV (${res.status})`;
+        try {
+          const data = await res.json();
+          if (data?.message) msg = data.message;
+        } catch {}
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.setAttribute('download', filename);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(blobUrl);
+    },
   },
 
-  // Payments & Manual Verification
+  // Payments Verification
   payments: {
-    submitProof: (formData) =>
-      request('/payments/submit-proof', {
-        method: 'POST',
-        body: formData,
-      }),
-    getMyPayments: () => request('/payments/my'),
     getAdminQueue: (params) => {
       const q = new URLSearchParams();
       if (params?.status) q.append('status', params.status);
+      if (params?.eventId) q.append('eventId', params.eventId);
       if (params?.search) q.append('search', params.search);
       const queryStr = q.toString() ? `?${q.toString()}` : '';
       return request(`/payments/admin/all${queryStr}`);
     },
     verifyProof: (id, body) =>
       request(`/payments/admin/${id}/verify`, { method: 'PATCH', body: JSON.stringify(body) }),
+    syncEventAuditToDrive: (eventId) =>
+      request(`/payments/admin/sync-drive/${eventId}`, { method: 'POST' }),
     getScreenshotUrl: (id) => `${API_BASE}/payments/screenshot/${id}`,
-  },
-
-  // Designations
-  designations: {
-    getAll: () => request('/designations'),
-    getAllAdmin: () => request('/designations/admin/all'),
-    create: (body) => request('/designations', { method: 'POST', body: JSON.stringify(body) }),
-    update: (id, body) => request(`/designations/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
-    retire: (id) => request(`/designations/${id}`, { method: 'DELETE' }),
-  },
-
-  // Applications
-  applications: {
-    sendOtp: (body) => request('/applications/send-otp', { method: 'POST', body: JSON.stringify(body) }),
-    verifyOtp: (body) => request('/applications/verify-otp', { method: 'POST', body: JSON.stringify(body) }),
-    submit: (body) => request('/applications', { method: 'POST', body: JSON.stringify(body) }),
-    getMyApplication: () => request('/applications/my'),
-    getAll: (params) => {
-      const q = new URLSearchParams();
-      if (params?.status) q.append('status', params?.status);
-      if (params?.search) q.append('search', params?.search);
-      const queryStr = q.toString() ? `?${q.toString()}` : '';
-      return request(`/applications/all${queryStr}`);
+    fetchProtectedScreenshotBlob: async (paymentId) => {
+      const token = getAccessToken();
+      const res = await fetch(`${API_BASE}/payments/screenshot/${paymentId}`, {
+        method: 'GET',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: 'include',
+      });
+      if (!res.ok) throw new Error('Receipt image unavailable');
+      const blob = await res.blob();
+      return URL.createObjectURL(blob);
     },
-    review: (id, body) =>
-      request(`/applications/${id}/review`, { method: 'PATCH', body: JSON.stringify(body) }),
-    exportCSVUrl: `${API_BASE}/applications/export`,
   },
 
-  // Team
+  // Team Hierarchy (Administered purely by Superadmin)
   team: {
     getAll: () => request('/team'),
     getAllAdmin: () => request('/team/admin/all'),
@@ -147,19 +177,14 @@ export const api = {
       request('/team/reorder', { method: 'PATCH', body: JSON.stringify({ orderedIds }) }),
     uploadPhoto: (formData) =>
       request('/team/upload-photo', { method: 'POST', body: formData }),
-    assignPost: (id, body) =>
-      request(`/team/assign-post/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   },
 
-  // Activities
+  // Activities (Public display)
   activities: {
     getAll: (type) => request(`/activities${type ? `?type=${type}` : ''}`),
-    create: (body) => request('/activities', { method: 'POST', body: JSON.stringify(body) }),
-    update: (id, body) => request(`/activities/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
-    delete: (id) => request(`/activities/${id}`, { method: 'DELETE' }),
   },
 
-  // Gallery (Albums & Media)
+  // Gallery of Past Events (Albums, Photos & Google Drive Links)
   gallery: {
     getAlbums: (category) =>
       request(`/gallery/albums${category ? `?category=${category}` : ''}`),
@@ -169,6 +194,8 @@ export const api = {
     updateAlbum: (id, body) =>
       request(`/gallery/albums/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
     deleteAlbum: (id) => request(`/gallery/albums/${id}`, { method: 'DELETE' }),
+    uploadCover: (formData) =>
+      request('/gallery/upload-cover', { method: 'POST', body: formData }),
     uploadMedia: (albumId, formData) =>
       request(`/gallery/albums/${albumId}/media`, {
         method: 'POST',
@@ -176,29 +203,24 @@ export const api = {
       }),
     deleteMedia: (albumId, mediaId) =>
       request(`/gallery/albums/${albumId}/media/${mediaId}`, { method: 'DELETE' }),
-    getAllLegacy: (category) =>
-      request(`/gallery/legacy${category ? `?category=${category}` : ''}`),
   },
 
   // Contact
   contact: {
     submit: (body) => request('/contact', { method: 'POST', body: JSON.stringify(body) }),
-    getAll: () => request('/contact'),
-    markRead: (id, isRead) =>
-      request(`/contact/${id}`, { method: 'PATCH', body: JSON.stringify({ isRead }) }),
   },
 
-  // Content CMS
+  // Website Contents CMS (Superadmin only)
   content: {
     get: (key) => request(`/content/${key}`),
     update: (key, data) => request(`/content/${key}`, { method: 'PUT', body: JSON.stringify({ data }) }),
-    uploadImage: (formData) =>
-      request('/content/upload-image', { method: 'POST', body: formData }),
+    uploadImage: (formData, type) =>
+      request(`/content/upload-image${type ? `?type=${type}` : ''}`, { method: 'POST', body: formData }),
     sendTestEmail: (body) =>
       request('/content/send-test-email', { method: 'POST', body: JSON.stringify(body) }),
   },
 
-  // Admin
+  // Admin & User Role Management (Superadmin only)
   admin: {
     getStats: () => request('/admin/stats'),
     getUsers: (params) => {
@@ -208,7 +230,9 @@ export const api = {
       const queryStr = q.toString() ? `?${q.toString()}` : '';
       return request(`/admin/users${queryStr}`);
     },
+    createUser: (body) => request('/admin/users', { method: 'POST', body: JSON.stringify(body) }),
     updateUser: (id, body) => request(`/admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    deleteUser: (id) => request(`/admin/users/${id}`, { method: 'DELETE' }),
   },
 };
 

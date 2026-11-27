@@ -130,12 +130,12 @@ ${mailOptions.html ? mailOptions.html.replace(/<[^>]*>?/gm, ' ').replace(/\s+/g,
   };
 };
 
-export const sendEmail = async ({ to, subject, html, text, attachments }) => {
+export const sendEmail = async ({ to, subject, html, text, attachments, replyTo: customReplyTo }) => {
   try {
     const cfg = await getEmailConfig();
     const mailer = await getTransporter();
     const from = cfg.from || '"ACES KBTCOE" <aces.kbtcoe@gmail.com>';
-    const replyTo = cfg.replyTo || undefined;
+    const replyTo = customReplyTo || cfg.replyTo || undefined;
 
     const info = await mailer.sendMail({
       from,
@@ -636,6 +636,75 @@ export const sendTestEmail = async ({ to, customSubject, customMessage }) => {
   `;
 
   return sendEmail({ to, subject, html });
+};
+
+const escapeHtml = (unsafe = '') =>
+  String(unsafe)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+
+/**
+ * 7. Visitor Contact Message Notification to Club President
+ */
+export const sendContactInquiryToPresidentEmail = async ({
+  to,
+  senderName,
+  senderEmail,
+  subject: inquirySubject,
+  message,
+}) => {
+  const cfg = await getEmailConfig();
+  const safeName = escapeHtml(senderName);
+  const safeEmail = escapeHtml(senderEmail);
+  const safeSubject = escapeHtml(inquirySubject || 'General Club Inquiry');
+  const safeMessage = escapeHtml(message).replace(/\n/g, '<br />');
+
+  const emailSubject = `📩 [ACES Contact Inquiry] ${inquirySubject || 'New Visitor Message'} — From ${senderName}`;
+
+  const html = `
+  <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #0a0f1d; color: #f1f5f9; padding: 28px; border-radius: 16px; border: 1px solid rgba(56, 189, 248, 0.3);">
+    <div style="text-align: center; margin-bottom: 20px;">
+      <h2 style="color: #38bdf8; margin: 0;">${cfg.headerTitle || 'ACES KBTCOE'}</h2>
+      <p style="color: #94a3b8; font-size: 12px; margin: 4px 0 0 0;">Committee Contact Inbox Alert • Sent to ACES President</p>
+    </div>
+
+    <div style="background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 12px; padding: 16px; margin-bottom: 18px;">
+      <span style="color: #38bdf8; font-size: 11px; text-transform: uppercase; font-weight: bold; letter-spacing: 1px;">New Message Received on Website</span>
+      <h3 style="color: #ffffff; margin: 6px 0 0 0; font-size: 17px;">${safeSubject}</h3>
+    </div>
+
+    <div style="background: #111827; border-radius: 12px; padding: 16px; margin-bottom: 18px; font-size: 13px; border: 1px solid rgba(255,255,255,0.06);">
+      <p style="margin: 4px 0; color: #cbd5e1;"><strong>Sender Name:</strong> ${safeName}</p>
+      <p style="margin: 4px 0; color: #cbd5e1;"><strong>Sender Email:</strong> <a href="mailto:${safeEmail}" style="color: #38bdf8; text-decoration: none;">${safeEmail}</a></p>
+      <p style="margin: 4px 0; color: #cbd5e1;"><strong>Received At:</strong> ${new Date().toLocaleString('en-IN')}</p>
+    </div>
+
+    <div style="background: #0f172a; border-left: 3px solid #38bdf8; border-radius: 8px; padding: 16px; margin-bottom: 20px;">
+      <span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; font-weight: bold; display: block; margin-bottom: 8px;">Visitor Message:</span>
+      <p style="color: #f8fafc; font-size: 14px; line-height: 1.6; margin: 0;">${safeMessage}</p>
+    </div>
+
+    <div style="text-align: center; margin-top: 16px;">
+      <a href="mailto:${safeEmail}?subject=Re: ${encodeURIComponent(inquirySubject || 'ACES KBTCOE Inquiry')}" style="background: #2563eb; color: #ffffff; padding: 10px 22px; border-radius: 10px; font-weight: bold; text-decoration: none; display: inline-block; font-size: 13px;">
+        Reply Directly to ${safeName} →
+      </a>
+    </div>
+
+    <p style="font-size: 11px; color: #64748b; text-align: center; margin-top: 24px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 14px;">
+      ${cfg.footerDisclaimer || 'ACES KBTCOE Departmental Club Platform'}
+    </p>
+  </div>
+  `;
+
+  return sendEmail({
+    to,
+    subject: emailSubject,
+    html,
+    replyTo: senderEmail,
+  });
 };
 
 /**

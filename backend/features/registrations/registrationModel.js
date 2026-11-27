@@ -92,6 +92,14 @@ const registrationSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    paymentDriveUrl: {
+      type: String,
+      default: '',
+    },
+    paymentSubmissionId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'PaymentProof',
+    },
     utrReference: {
       type: String,
       trim: true,

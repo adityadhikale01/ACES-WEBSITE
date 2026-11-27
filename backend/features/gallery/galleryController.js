@@ -1,5 +1,6 @@
 import { Album, MediaItem } from './galleryModel.js';
 import { AppError } from '../../utils/AppError.js';
+import { saveUploadedFile } from '../../utils/fileStorage.js';
 
 const slugify = (text) => {
   return text
@@ -16,7 +17,10 @@ export const getAllAlbums = async (req, res) => {
   const filter = { isPublished: true };
   if (category && category !== 'ALL') filter.category = category;
 
-  const albums = await Album.find(filter).sort({ eventDate: -1, displayOrder: 1 });
+  const albums = await Album.find(filter)
+    .populate('eventId', 'title eventCode startDate')
+    .sort({ eventDate: -1, displayOrder: 1 });
+
   res.status(200).json({
     success: true,
     count: albums.length,
@@ -25,7 +29,10 @@ export const getAllAlbums = async (req, res) => {
 };
 
 export const getAllAlbumsAdmin = async (req, res) => {
-  const albums = await Album.find().sort({ eventDate: -1 });
+  const albums = await Album.find()
+    .populate('eventId', 'title eventCode startDate')
+    .sort({ eventDate: -1, createdAt: -1 });
+
   res.status(200).json({
     success: true,
     count: albums.length,
@@ -37,7 +44,7 @@ export const getAlbumById = async (req, res, next) => {
   const { id } = req.params;
   const album = await Album.findOne({
     $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { slug: id }],
-  });
+  }).populate('eventId', 'title eventCode startDate venue');
 
   if (!album) {
     return next(new AppError('Album not found', 404));
@@ -53,38 +60,83 @@ export const getAlbumById = async (req, res, next) => {
 };
 
 export const createAlbum = async (req, res, next) => {
-  const data = req.body;
-  const slug = data.slug || slugify(data.title);
+  const data = { ...(req.validatedBody || req.body) };
+  if (!data.title?.trim()) {
+    return next(new AppError('Album title is required', 400));
+  }
 
+  let baseSlug = data.slug ? slugify(data.slug) : slugify(data.title);
+  if (!baseSlug) {
+    baseSlug = `aces-album-${Date.now().toString().slice(-4)}`;
+  }
+
+  let slug = baseSlug;
   const existing = await Album.findOne({ slug });
   if (existing) {
-    return next(new AppError('An album with this title or slug already exists', 409));
+    slug = `${baseSlug}-${Date.now().toString().slice(-4)}`;
   }
+
+  const cover = data.coverImageUrl || data.coverMediaUrl || '/assets/aces-team.jpg';
+  const parsedDate =
+    data.eventDate && !isNaN(new Date(data.eventDate).getTime())
+      ? new Date(data.eventDate)
+      : new Date();
 
   const album = await Album.create({
     ...data,
+    title: data.title.trim(),
     slug,
+    category: data.category || 'EVENT',
+    eventDate: parsedDate,
+    coverImageUrl: cover,
+    coverMediaUrl: cover,
+    driveLink: (data.driveLink || '').trim(),
+    eventId: data.eventId || undefined,
   });
 
   res.status(201).json({
     success: true,
-    message: 'Album created successfully',
+    message: 'Past Event Gallery Album created successfully',
     album,
   });
 };
 
 export const updateAlbum = async (req, res, next) => {
   const { id } = req.params;
-  const data = req.body;
+  const data = { ...(req.validatedBody || req.body) };
 
-  const album = await Album.findByIdAndUpdate(id, data, { new: true });
+  if (data.slug === '' || data.slug === null) {
+    delete data.slug;
+  }
+  if (data.coverImageUrl !== undefined || data.coverMediaUrl !== undefined) {
+    const cover = data.coverImageUrl || data.coverMediaUrl || '/assets/aces-team.jpg';
+    data.coverImageUrl = cover;
+    data.coverMediaUrl = cover;
+  }
+  if (data.driveLink !== undefined) {
+    data.driveLink = (data.driveLink || '').trim();
+  }
+  if (data.eventId === '') {
+    data.eventId = undefined;
+  }
+  if (data.eventDate === '' || data.eventDate === null) {
+    delete data.eventDate;
+  } else if (data.eventDate) {
+    const parsed = new Date(data.eventDate);
+    if (!isNaN(parsed.getTime())) data.eventDate = parsed;
+  }
+
+  const album = await Album.findByIdAndUpdate(id, data, {
+    new: true,
+    runValidators: true,
+  });
   if (!album) {
     return next(new AppError('Album not found', 404));
   }
 
   res.status(200).json({
     success: true,
-    message: 'Album updated',
+    message: 'Album updated successfully',
     album,
   });
 };
@@ -104,9 +156,29 @@ export const deleteAlbum = async (req, res, next) => {
   });
 };
 
+export const uploadAlbumCover = async (req, res, next) => {
+  const file = req.file || (req.files && req.files[0]);
+  if (!file) {
+    return next(new AppError('No cover image file uploaded', 400));
+  }
+
+  try {
+    const url = await saveUploadedFile(file, 'media', `album_cover_${Date.now()}`);
+    res.status(200).json({
+      success: true,
+      message: 'Album cover photo uploaded successfully',
+      coverUrl: url,
+      coverImageUrl: url,
+      url,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
 export const uploadMediaToAlbum = async (req, res, next) => {
   const { albumId } = req.params;
-  const file = req.file;
+  const file = req.file || (req.files && req.files[0]);
   const { caption, altText, isFeatured } = req.body;
 
   if (!file) {
@@ -118,14 +190,8 @@ export const uploadMediaToAlbum = async (req, res, next) => {
     return next(new AppError('Album not found', 404));
   }
 
-  let mediaUrl = '';
-  if (file.path && file.path.startsWith('http')) {
-    mediaUrl = file.path;
-  } else if (file.filename) {
-    mediaUrl = `/uploads/public/media/${file.filename}`;
-  }
-
-  const isVideo = file.mimetype.startsWith('video/');
+  const mediaUrl = await saveUploadedFile(file, 'media', `gallery_${albumId.slice(-6)}_${Date.now()}`);
+  const isVideo = file.mimetype?.startsWith('video/');
 
   const media = await MediaItem.create({
     albumId,
@@ -136,9 +202,16 @@ export const uploadMediaToAlbum = async (req, res, next) => {
     isFeatured: isFeatured === 'true' || isFeatured === true,
   });
 
+  const needsDefaultCover =
+    !album.coverImageUrl ||
+    album.coverImageUrl === '/assets/aces-team.jpg' ||
+    album.coverMediaUrl === '/assets/aces-team.jpg';
+
   await Album.findByIdAndUpdate(albumId, {
     $inc: { mediaCount: 1 },
-    ...(album.coverMediaUrl === '/assets/aces-team.jpg' && !isVideo ? { coverMediaUrl: mediaUrl } : {}),
+    ...(needsDefaultCover && !isVideo
+      ? { coverMediaUrl: mediaUrl, coverImageUrl: mediaUrl }
+      : {}),
   });
 
   res.status(201).json({

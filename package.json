@@ -4,15 +4,14 @@
   "private": true,
   "description": "ACES KBTCOE Departmental Student Club Official Full-Stack Website",
   "scripts": {
-    "dev:frontend": "npm --prefix frontend run dev",
+    "install:all": "npm --prefix backend install && npm --prefix frontend install",
     "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "start": "npm --prefix backend run start",
     "build:frontend": "npm --prefix frontend run build",
+    "build": "npm run build:frontend",
     "seed": "npm --prefix backend run seed",
     "test": "node backend/test-api.js",
-    "dev:client": "npm --prefix client run dev",
-    "dev:server": "npm --prefix server run dev",
-    "build:client": "npm --prefix client run build",
-    "build:server": "npm --prefix server run build",
-    "build": "npm run build:frontend"
+    "verify": "npm run build && npm test"
   }
 }

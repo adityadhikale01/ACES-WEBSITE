@@ -1,22 +1,40 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowUpRight, Calendar, Sparkles, Users } from 'lucide-react';
+import { ArrowUpRight, Sparkles, Users } from 'lucide-react';
 import { api } from '../../services/api.js';
 
 export const Hero = () => {
   const canvasRef = useRef(null);
-  const [groupPhotoUrl, setGroupPhotoUrl] = useState('/assets/aces-team.jpg');
+  const [branding, setBranding] = useState({
+    groupPhotoUrl: '/assets/aces-team.jpg',
+    clubName: 'ACES KBTCOE',
+    department: 'Department of Computer Engineering',
+    college: 'KBTCOE Nashik',
+    tagline: 'Where Ideas Meet Innovation.',
+    heroDescription:
+      'Discover departmental activities, technical workshops, competitive hackathons, and the engineering student community that makes ACES KBTCOE happen.',
+    academicYear: '2026-27',
+  });
 
   useEffect(() => {
     const fetchBranding = async () => {
       try {
         const res = await api.content.get('branding');
-        if (res.success && res.data?.groupPhotoUrl) {
-          setGroupPhotoUrl(res.data.groupPhotoUrl);
+        if (res.success && res.data) {
+          setBranding((prev) => ({
+            ...prev,
+            groupPhotoUrl: res.data.groupPhotoUrl || prev.groupPhotoUrl,
+            clubName: res.data.clubName || prev.clubName,
+            department: res.data.department || prev.department,
+            college: res.data.college || prev.college,
+            tagline: res.data.tagline || prev.tagline,
+            heroDescription: res.data.heroDescription || prev.heroDescription,
+            academicYear: res.data.academicYear || prev.academicYear,
+          }));
         }
       } catch {
-        // Fallback to /assets/aces-team.jpg
+        // Fallback defaults
       }
     };
     fetchBranding();
@@ -57,7 +75,6 @@ export const Hero = () => {
     const render = () => {
       ctx.clearRect(0, 0, width, height);
 
-      // Draw faint connections
       for (let i = 0; i < particles.length; i++) {
         for (let j = i + 1; j < particles.length; j++) {
           const dx = particles[i].x - particles[j].x;
@@ -69,13 +86,12 @@ export const Hero = () => {
             ctx.strokeStyle = `rgba(56, 189, 248, ${0.12 * (1 - dist / 110)})`;
             ctx.lineWidth = 0.6;
             ctx.moveTo(particles[i].x, particles[i].y);
-            ctx.lineTo(particles[i].x, particles[j].y);
+            ctx.lineTo(particles[j].x, particles[j].y);
             ctx.stroke();
           }
         }
       }
 
-      // Draw particles
       particles.forEach((p) => {
         p.x += p.vx;
         p.y += p.vy;
@@ -102,6 +118,10 @@ export const Hero = () => {
     };
   }, []);
 
+  const taglineWords = branding.tagline.trim().split(' ');
+  const lastWord = taglineWords.length > 1 ? taglineWords.pop() : '';
+  const leadWords = taglineWords.join(' ');
+
   return (
     <section className="relative min-h-[92vh] flex items-center justify-center pt-28 pb-16 overflow-hidden">
       {/* Background Canvas */}
@@ -126,9 +146,9 @@ export const Hero = () => {
               className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs text-slate-300 backdrop-blur-md"
             >
               <span className="w-2 h-2 rounded-full bg-electric-cyan animate-pulse" />
-              <span className="font-semibold text-slate-200">Department of Computer Engineering</span>
+              <span className="font-semibold text-slate-200">{branding.department}</span>
               <span className="text-slate-500">•</span>
-              <span className="text-electric-cyan">KBTCOE Nashik</span>
+              <span className="text-electric-cyan">{branding.college}</span>
             </motion.div>
 
             {/* Main Headline */}
@@ -138,8 +158,8 @@ export const Hero = () => {
               transition={{ duration: 0.6, delay: 0.1 }}
               className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-white leading-[1.08]"
             >
-              Where Ideas Meet <br className="hidden sm:inline" />
-              <span className="text-gradient">Innovation.</span>
+              {leadWords} <br className="hidden sm:inline" />
+              <span className="text-gradient">{lastWord || branding.tagline}</span>
             </motion.h1>
 
             {/* Supporting Copy */}
@@ -149,8 +169,7 @@ export const Hero = () => {
               transition={{ duration: 0.6, delay: 0.2 }}
               className="text-base sm:text-lg text-slate-300/90 max-w-2xl mx-auto lg:mx-0 leading-relaxed font-normal"
             >
-              Discover departmental activities, technical workshops, competitive hackathons,
-              and the engineering student community that makes <strong className="text-white font-semibold">ACES KBTCOE</strong> happen.
+              {branding.heroDescription}
             </motion.p>
 
             {/* CTAs & Metrics */}
@@ -202,7 +221,7 @@ export const Hero = () => {
             </motion.div>
           </div>
 
-          {/* Right Visual: Actual Club Team Photo Card & Interactive Accent */}
+          {/* Right Visual: Main Club Image Card */}
           <motion.div
             initial={{ opacity: 0, scale: 0.94 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -212,8 +231,8 @@ export const Hero = () => {
             <div className="relative rounded-2xl overflow-hidden border border-white/15 bg-navy-850/70 p-3 shadow-2xl shadow-black/80">
               <div className="relative rounded-xl overflow-hidden aspect-[4/3] bg-navy-900 group">
                 <img
-                  src={groupPhotoUrl}
-                  alt="ACES KBTCOE Executive Team 2026-27"
+                  src={branding.groupPhotoUrl}
+                  alt={`${branding.clubName} Team ${branding.academicYear}`}
                   className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-navy-950/90 via-transparent to-transparent" />
@@ -222,7 +241,7 @@ export const Hero = () => {
                 <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-xs">
                   <div className="bg-navy-900/90 backdrop-blur-md px-3 py-1.5 rounded-lg border border-white/10 text-white font-medium flex items-center gap-1.5">
                     <Users size={14} className="text-electric-cyan" />
-                    <span>ACES Committee 2026-27</span>
+                    <span>ACES Committee {branding.academicYear}</span>
                   </div>
                   <Link
                     to="/team"

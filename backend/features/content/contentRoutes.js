@@ -5,7 +5,7 @@ import {
   uploadContentImage,
   sendTestEmailHandler,
 } from './contentController.js';
-import { validateUpdateContent } from './validateContent.js';
+import { validateUpdateContent, validateSendTestEmail } from './validateContent.js';
 import { requireSuperAdmin } from '../../middleware/authMiddleware.js';
 import { imageUpload } from '../../middleware/uploadMiddleware.js';
 import { WrapAsync } from '../../utils/WrapAsync.js';
@@ -36,7 +36,7 @@ router.post(
 );
 
 // Send test email (Superadmin only)
-router.post('/send-test-email', requireSuperAdmin, WrapAsync(sendTestEmailHandler));
+router.post('/send-test-email', requireSuperAdmin, validateSendTestEmail, WrapAsync(sendTestEmailHandler));
 
 router.put('/:key', requireSuperAdmin, validateUpdateContent, WrapAsync(updateContentByKey));
 

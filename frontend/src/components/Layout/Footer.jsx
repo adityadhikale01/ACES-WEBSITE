@@ -1,8 +1,41 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Mail, Phone, MapPin } from 'lucide-react';
+import { Mail, Phone, MapPin, ShieldCheck } from 'lucide-react';
+import { api } from '../../services/api.js';
 
 export function Footer() {
+  const [siteInfo, setSiteInfo] = useState({
+    clubName: 'ACES KBTCOE',
+    fullName: "Computer Engineering Students' Association",
+    tagline: 'Where Ideas Meet Innovation.',
+    academicYear: '2026 - 27',
+    logoUrl: '/assets/aces-logo.jpeg',
+    email: 'aces.kbtcoe@gmail.com',
+    phone: '+91 253 2571439',
+    address: "Dept. of Computer Engineering, MVPS's KBTCOE, Gangapur Road, Nashik - 422013",
+  });
+
+  useEffect(() => {
+    Promise.all([
+      api.content.get('branding').catch(() => ({ success: false })),
+      api.content.get('contact_details').catch(() => ({ success: false })),
+    ]).then(([brandRes, contactRes]) => {
+      const b = brandRes?.data || {};
+      const c = contactRes?.data || {};
+      setSiteInfo((prev) => ({
+        ...prev,
+        clubName: b.clubName || prev.clubName,
+        fullName: b.fullName || prev.fullName,
+        tagline: b.tagline || prev.tagline,
+        academicYear: b.academicYear || prev.academicYear,
+        logoUrl: b.logoUrl || prev.logoUrl,
+        email: c.email || b.contactEmail || prev.email,
+        phone: c.phone || b.contactPhone || prev.phone,
+        address: c.address || b.officeAddress || prev.address,
+      }));
+    });
+  }, []);
+
   return (
     <footer className="border-t border-slate-800/80 bg-navy-950/80 backdrop-blur-md pt-16 pb-12 text-slate-400">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -12,17 +45,17 @@ export function Footer() {
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl overflow-hidden bg-white/5 border border-white/10 p-0.5">
                 <img
-                  src="/assets/aces-logo.jpeg"
-                  alt="ACES KBTCOE Logo"
+                  src={siteInfo.logoUrl}
+                  alt={`${siteInfo.clubName} Logo`}
                   className="w-full h-full object-contain"
                 />
               </div>
               <div>
                 <span className="font-heading font-extrabold text-lg text-white tracking-tight">
-                  ACES KBTCOE
+                  {siteInfo.clubName}
                 </span>
                 <p className="text-[10px] uppercase tracking-wider text-electric-cyan font-semibold">
-                  Computer Engineering Students' Association
+                  {siteInfo.fullName}
                 </p>
               </div>
             </div>
@@ -34,7 +67,7 @@ export function Footer() {
 
             <div className="flex items-center gap-2 pt-2">
               <span className="px-2.5 py-1 text-[10px] font-bold rounded-full bg-slate-800/80 text-slate-300 border border-slate-700/60">
-                Term 2026 - 27
+                Term {siteInfo.academicYear}
               </span>
               <span className="text-xs text-slate-500">•</span>
               <span className="text-xs text-slate-400">Learn. Build. Connect. Lead.</span>
@@ -64,41 +97,40 @@ export function Footer() {
               </li>
               <li>
                 <Link to="/team" className="hover:text-electric-cyan transition-colors">
-                  Committee Team 2026-27
+                  Committee Team {siteInfo.academicYear}
                 </Link>
               </li>
               <li>
-                <Link to="/join" className="hover:text-electric-cyan transition-colors">
-                  Membership Application
+                <Link to="/contact" className="hover:text-electric-cyan transition-colors">
+                  Contact Us
                 </Link>
               </li>
             </ul>
           </div>
 
-          {/* Initiatives */}
+          {/* Events & Gallery */}
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider text-white mb-4">
-              Initiatives
+              Events & Archive
             </h4>
             <ul className="space-y-2 text-xs">
               <li>
-                <Link to="/activities" className="hover:text-electric-cyan transition-colors">
-                  Workshops & Sessions
-                </Link>
-              </li>
-              <li>
-                <Link to="/achievements" className="hover:text-electric-cyan transition-colors">
-                  Student Achievements
+                <Link to="/events" className="hover:text-electric-cyan transition-colors">
+                  Upcoming & Past Events
                 </Link>
               </li>
               <li>
                 <Link to="/gallery" className="hover:text-electric-cyan transition-colors">
-                  Media & Event Gallery
+                  Past Events Gallery
                 </Link>
               </li>
               <li>
-                <Link to="/dashboard" className="hover:text-electric-cyan transition-colors">
-                  Member Portal
+                <Link
+                  to="/login"
+                  className="hover:text-amber-300 text-slate-400 transition-colors inline-flex items-center gap-1"
+                >
+                  <ShieldCheck size={12} />
+                  <span>Admin Portal</span>
                 </Link>
               </li>
             </ul>
@@ -112,17 +144,17 @@ export function Footer() {
             <div className="space-y-2.5 text-xs text-slate-400">
               <div className="flex items-start gap-2">
                 <MapPin size={14} className="text-electric-cyan flex-shrink-0 mt-0.5" />
-                <span>Dept. of Computer Engineering, MVPS's KBTCOE, Gangapur Road, Nashik - 422013</span>
+                <span>{siteInfo.address}</span>
               </div>
               <div className="flex items-center gap-2">
                 <Mail size={14} className="text-electric-cyan flex-shrink-0" />
-                <a href="mailto:aces.kbtcoe@gmail.com" className="hover:text-white transition-colors">
-                  aces.kbtcoe@gmail.com
+                <a href={`mailto:${siteInfo.email}`} className="hover:text-white transition-colors">
+                  {siteInfo.email}
                 </a>
               </div>
               <div className="flex items-center gap-2">
                 <Phone size={14} className="text-electric-cyan flex-shrink-0" />
-                <span>+91 253 2571439</span>
+                <span>{siteInfo.phone}</span>
               </div>
             </div>
           </div>
@@ -131,10 +163,10 @@ export function Footer() {
         {/* Bottom Bar */}
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
           <div>
-            © 2026-2027 <span className="text-slate-300 font-semibold">ACES KBTCOE</span>. All rights reserved.
+            © 2026-2027 <span className="text-slate-300 font-semibold">{siteInfo.clubName}</span>. All rights reserved.
           </div>
           <div className="flex items-center gap-6">
-            <span className="text-slate-500">Where Ideas Meet Innovation.</span>
+            <span className="text-slate-500">{siteInfo.tagline}</span>
           </div>
         </div>
       </div>

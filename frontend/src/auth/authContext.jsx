@@ -18,16 +18,21 @@ export function AuthProvider({ children }) {
   const refreshUser = async () => {
     try {
       const res = await api.auth.me();
-      if (res.success && res.user) {
+      if (res.success && res.user && ['SUPER_ADMIN', 'ADMIN'].includes(res.user.role)) {
         setUser(res.user);
         saveUser(res.user);
       } else {
-        const stored = getUser();
-        if (stored) setUser(stored);
+        clearAuth();
+        setUser(null);
       }
     } catch {
       const stored = getUser();
-      if (stored) setUser(stored);
+      if (stored && ['SUPER_ADMIN', 'ADMIN'].includes(stored.role)) {
+        setUser(stored);
+      } else {
+        clearAuth();
+        setUser(null);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -36,14 +41,15 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const storedUser = getUser();
     const storedToken = getAccessToken();
-    if (storedUser) setUser(storedUser);
+    if (storedUser && ['SUPER_ADMIN', 'ADMIN'].includes(storedUser.role)) {
+      setUser(storedUser);
+    }
     if (storedToken) setAccessToken(storedToken);
     refreshUser();
   }, []);
 
   const login = async (emailOrUser, passwordOrToken) => {
     if (typeof emailOrUser === 'object' && emailOrUser !== null) {
-      // Direct user object passed
       setUser(emailOrUser);
       saveUser(emailOrUser);
       if (passwordOrToken) {
@@ -65,19 +71,6 @@ export function AuthProvider({ children }) {
     return res;
   };
 
-  const register = async (data) => {
-    const res = await api.auth.register(data);
-    if (res.success && res.user) {
-      setUser(res.user);
-      saveUser(res.user);
-      if (res.token) {
-        setAccessToken(res.token);
-        saveAccessToken(res.token);
-      }
-    }
-    return res;
-  };
-
   const logout = async () => {
     try {
       await api.auth.logout();
@@ -88,13 +81,10 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const role = user?.role || 'VISITOR';
-  const isAuthenticated = !!user;
-  const isAdmin = user ? ['SUPER_ADMIN', 'ADMIN', 'FACULTY', 'PRESIDENT'].includes(user.role) : false;
-  const isSuperAdmin = user ? ['SUPER_ADMIN', 'ADMIN'].includes(user.role) : false;
-  const isFaculty = user?.role === 'FACULTY';
-  const isPresident = user?.role === 'PRESIDENT';
-  const isApprovedMember = Boolean(user?.isApprovedMember);
+  const role = user?.role || null;
+  const isAuthenticated = Boolean(user && ['SUPER_ADMIN', 'ADMIN'].includes(user.role));
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const isAdmin = isAuthenticated;
 
   return (
     <AuthContext.Provider
@@ -107,12 +97,8 @@ export function AuthProvider({ children }) {
         isAuthenticated,
         role,
         isSuperAdmin,
-        isFaculty,
-        isPresident,
         isAdmin,
-        isApprovedMember,
         login,
-        register,
         logout,
         refreshUser,
       }}

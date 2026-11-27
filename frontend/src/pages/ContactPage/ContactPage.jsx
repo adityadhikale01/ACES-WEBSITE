@@ -1,22 +1,77 @@
-import { useState } from "react";
-import { Mail, Phone, MapPin, Send, CheckCircle2, AlertCircle, MessageSquare } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Mail, Phone, MapPin, Send, CheckCircle2, AlertCircle, MessageSquare, Clock } from "lucide-react";
 import { api } from "../../services/api.js";
+import { isValidEmail } from "../../utils/formValidation.js";
+
 export const ContactPage = () => {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [success, setSuccess] = useState(false);
+  const [successMsg, setSuccessMsg] = useState("");
   const [error, setError] = useState(null);
+
+  const [contactInfo, setContactInfo] = useState({
+    address:
+      "ACES Cabin, Department of Computer Engineering, MVPS's KBT College of Engineering, Udoji Maratha Boarding Campus, Gangapur Road, Nashik - 422013, Maharashtra.",
+    email: "aces.kbtcoe@gmail.com",
+    phone: "+91 253 2571439",
+    workingHours: "Monday to Friday: 9:30 AM to 5:00 PM | Saturday: 9:30 AM to 1:30 PM",
+  });
+
+  useEffect(() => {
+    Promise.all([
+      api.content.get("contact_details").catch(() => ({ success: false })),
+      api.content.get("branding").catch(() => ({ success: false })),
+    ]).then(([contactRes, brandRes]) => {
+      const c = contactRes?.data || {};
+      const b = brandRes?.data || {};
+      setContactInfo((prev) => ({
+        address: c.address || b.officeAddress || prev.address,
+        email: c.email || b.contactEmail || prev.email,
+        phone: c.phone || b.contactPhone || prev.phone,
+        workingHours: c.workingHours || b.workingHours || prev.workingHours,
+      }));
+    });
+  }, []);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setError(null);
+    setSuccessMsg("");
+
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim();
+    const trimmedSubject = subject.trim();
+    const trimmedMessage = message.trim();
+
+    if (trimmedName.length < 2) {
+      setError("Please enter your full name (at least 2 characters).");
+      return;
+    }
+    if (!isValidEmail(trimmedEmail)) {
+      setError("Please enter a valid email address so the club committee can reply.");
+      return;
+    }
+    if (trimmedMessage.length < 2) {
+      setError("Please enter your message before sending.");
+      return;
+    }
+
     try {
       setSubmitting(true);
-      setError(null);
-      const res = await api.contact.submit({ name, email, subject, message });
+      const res = await api.contact.submit({
+        name: trimmedName,
+        email: trimmedEmail,
+        subject: trimmedSubject || "General Inquiry",
+        message: trimmedMessage,
+      });
       if (res.success) {
-        setSuccess(true);
+        setSuccessMsg(
+          res.message ||
+            "Thank you! Your message has been logged and emailed to the ACES President."
+        );
         setName("");
         setEmail("");
         setSubject("");
@@ -28,7 +83,9 @@ export const ContactPage = () => {
       setSubmitting(false);
     }
   };
-  return <div className="pt-28 pb-20 min-h-screen">
+
+  return (
+    <div className="pt-28 pb-20 min-h-screen">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
         <div className="max-w-3xl space-y-4 mb-12">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs text-electric-cyan font-semibold">
@@ -39,14 +96,12 @@ export const ContactPage = () => {
             Connect & <span className="text-gradient">Collaborate</span>
           </h1>
           <p className="text-base text-slate-300 leading-relaxed font-normal">
-            Have questions about upcoming workshops, event partnerships, club sponsorship, or departmental activities? Send us a message and our team will get back to you.
+            Have questions about upcoming workshops, event partnerships, club sponsorship, or departmental activities? Reach out directly using our verified campus coordinates below.
           </p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
-          {
-    /* Left Column: Verified Contact Details & Campus Map Info */
-  }
+          {/* Left Column: Superadmin-Managed Contact Details */}
           <div className="lg:col-span-5 space-y-6">
             <div className="glass-card p-6 rounded-3xl border border-white/10 space-y-6">
               <h3 className="text-base font-bold text-white border-b border-white/5 pb-3">
@@ -60,10 +115,7 @@ export const ContactPage = () => {
                   </div>
                   <div>
                     <span className="font-semibold text-white block mb-0.5">Department Office</span>
-                    <p className="text-slate-400 leading-relaxed">
-                      ACES Cabin, Department of Computer Engineering, MVPS's KBT College of Engineering,
-                      Udoji Maratha Boarding Campus, Gangapur Road, Nashik - 422013, Maharashtra.
-                    </p>
+                    <p className="text-slate-400 leading-relaxed">{contactInfo.address}</p>
                   </div>
                 </div>
 
@@ -74,10 +126,10 @@ export const ContactPage = () => {
                   <div>
                     <span className="font-semibold text-white block mb-0.5">Official Email</span>
                     <a
-    href="mailto:aces.kbtcoe@gmail.com"
-    className="text-slate-300 hover:text-electric-cyan transition-colors"
-  >
-                      aces.kbtcoe@gmail.com
+                      href={`mailto:${contactInfo.email}`}
+                      className="text-slate-300 hover:text-electric-cyan transition-colors"
+                    >
+                      {contactInfo.email}
                     </a>
                   </div>
                 </div>
@@ -87,99 +139,100 @@ export const ContactPage = () => {
                     <Phone size={16} />
                   </div>
                   <div>
-                    <span className="font-semibold text-white block mb-0.5">College Helpline</span>
-                    <span className="text-slate-400">+91 253 2571439 / +91 253 2582891</span>
+                    <span className="font-semibold text-white block mb-0.5">College & Club Contact</span>
+                    <span className="text-slate-400">{contactInfo.phone}</span>
                   </div>
                 </div>
               </div>
             </div>
 
             <div className="p-6 rounded-3xl bg-navy-850 border border-white/10 space-y-3">
-              <h4 className="text-white font-bold text-sm">Working Hours</h4>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Monday to Friday: 9:30 AM to 5:00 PM <br />
-                Saturday: 9:30 AM to 1:30 PM (Except official holidays)
-              </p>
+              <h4 className="text-white font-bold text-sm flex items-center gap-2">
+                <Clock size={14} className="text-electric-cyan" />
+                <span>Working Hours</span>
+              </h4>
+              <p className="text-xs text-slate-400 leading-relaxed">{contactInfo.workingHours}</p>
             </div>
           </div>
 
-          {
-    /* Right Column: Working Contact Form */
-  }
+          {/* Right Column: Contact Form */}
           <div className="lg:col-span-7">
             <div className="glass-card p-8 rounded-3xl border border-white/10">
               <h3 className="text-xl font-bold text-white mb-2">Send Us a Direct Message</h3>
               <p className="text-xs text-slate-400 mb-6">
-                Your message will be sent directly to the club executive committee.
+                Every visitor message is logged and emailed directly to the ACES President for review.
               </p>
 
-              {success && <div className="p-4 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs mb-6 flex items-center gap-2">
-                  <CheckCircle2 size={16} />
-                  <span>Thank you! Your inquiry has been sent to ACES KBTCOE. We will respond soon.</span>
-                </div>}
+              {successMsg && (
+                <div className="p-4 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs mb-6 flex items-start gap-2.5">
+                  <CheckCircle2 size={16} className="shrink-0 mt-0.5" />
+                  <span>{successMsg}</span>
+                </div>
+              )}
 
-              {error && <div className="p-4 rounded-2xl bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs mb-6 flex items-center gap-2">
+              {error && (
+                <div className="p-4 rounded-2xl bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs mb-6 flex items-center gap-2">
                   <AlertCircle size={16} />
                   <span>{error}</span>
-                </div>}
+                </div>
+              )}
 
               <form onSubmit={handleSubmit} className="space-y-4 text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-slate-300 font-medium mb-1.5">Your Name *</label>
                     <input
-    type="text"
-    required
-    placeholder="e.g. Atharva Patil"
-    value={name}
-    onChange={(e) => setName(e.target.value)}
-    className="w-full px-3.5 py-2.5 rounded-xl bg-navy-950 border border-white/10 text-white placeholder-slate-600 focus:outline-none focus:border-electric-cyan"
-  />
+                      type="text"
+                      required
+                      placeholder="e.g. Atharva Patil"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-navy-950 border border-white/10 text-white placeholder-slate-600 focus:outline-none focus:border-electric-cyan"
+                    />
                   </div>
 
                   <div>
                     <label className="block text-slate-300 font-medium mb-1.5">Your Email *</label>
                     <input
-    type="email"
-    required
-    placeholder="e.g. name@example.com"
-    value={email}
-    onChange={(e) => setEmail(e.target.value)}
-    className="w-full px-3.5 py-2.5 rounded-xl bg-navy-950 border border-white/10 text-white placeholder-slate-600 focus:outline-none focus:border-electric-cyan"
-  />
+                      type="email"
+                      required
+                      placeholder="e.g. name@example.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-navy-950 border border-white/10 text-white placeholder-slate-600 focus:outline-none focus:border-electric-cyan"
+                    />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-slate-300 font-medium mb-1.5">Subject *</label>
+                  <label className="block text-slate-300 font-medium mb-1.5">Subject (Optional)</label>
                   <input
-    type="text"
-    required
-    placeholder="e.g. Query regarding CodeRush 2026 / Hackathon"
-    value={subject}
-    onChange={(e) => setSubject(e.target.value)}
-    className="w-full px-3.5 py-2.5 rounded-xl bg-navy-950 border border-white/10 text-white placeholder-slate-600 focus:outline-none focus:border-electric-cyan"
-  />
+                    type="text"
+                    placeholder="e.g. Query regarding CodeRush 2026 / Partnership / General"
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-navy-950 border border-white/10 text-white placeholder-slate-600 focus:outline-none focus:border-electric-cyan"
+                  />
                 </div>
 
                 <div>
                   <label className="block text-slate-300 font-medium mb-1.5">Message Content *</label>
                   <textarea
-    rows={4}
-    required
-    placeholder="Write your query or message here (min 10 characters)..."
-    value={message}
-    onChange={(e) => setMessage(e.target.value)}
-    className="w-full px-3.5 py-2.5 rounded-xl bg-navy-950 border border-white/10 text-white placeholder-slate-600 focus:outline-none focus:border-electric-cyan"
-  />
+                    rows={4}
+                    required
+                    placeholder="Type any message or query you have for the ACES committee..."
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-navy-950 border border-white/10 text-white placeholder-slate-600 focus:outline-none focus:border-electric-cyan"
+                  />
                 </div>
 
                 <div className="pt-2">
                   <button
-    type="submit"
-    disabled={submitting}
-    className="w-full py-3.5 rounded-xl bg-gradient-to-r from-electric-blue to-electric-indigo text-white font-bold text-xs shadow-lg shadow-electric-blue/25 hover:shadow-electric-blue/40 transition-all flex items-center justify-center gap-2"
-  >
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full py-3.5 rounded-xl bg-gradient-to-r from-electric-blue to-electric-indigo text-white font-bold text-xs shadow-lg shadow-electric-blue/25 hover:shadow-electric-blue/40 transition-all flex items-center justify-center gap-2"
+                  >
                     <Send size={14} />
                     <span>{submitting ? "Sending Message..." : "Send Message to ACES"}</span>
                   </button>
@@ -189,7 +242,8 @@ export const ContactPage = () => {
           </div>
         </div>
       </div>
-    </div>;
+    </div>
+  );
 };
 
 export default ContactPage;

@@ -2,21 +2,25 @@ import express from 'express';
 import {
   getSystemStats,
   getAllUsers,
+  createAdminUser,
   updateUserRole,
   deleteUser,
 } from './adminController.js';
+import { validateCreateAdmin, validateUpdateAdmin } from './validateAdmin.js';
+import { validateObjectIdParam } from '../../utils/validateRequest.js';
 import { requireAdmin, requireSuperAdmin } from '../../middleware/authMiddleware.js';
 import { WrapAsync } from '../../utils/WrapAsync.js';
 
 const router = express.Router();
 
-// Stats accessible to all 3 Admin roles (Superadmin, Faculty, President)
+// Stats accessible to Superadmin & Event Admin
 router.get('/stats', requireAdmin, WrapAsync(getSystemStats));
 
-// User role management strictly reserved to Superadmin
+// Admin account management strictly reserved to Superadmin
 router.get('/users', requireSuperAdmin, WrapAsync(getAllUsers));
-router.patch('/users/:id', requireSuperAdmin, WrapAsync(updateUserRole));
-router.patch('/users/:id/role', requireSuperAdmin, WrapAsync(updateUserRole));
-router.delete('/users/:id', requireSuperAdmin, WrapAsync(deleteUser));
+router.post('/users', requireSuperAdmin, validateCreateAdmin, WrapAsync(createAdminUser));
+router.patch('/users/:id', requireSuperAdmin, validateObjectIdParam('id'), validateUpdateAdmin, WrapAsync(updateUserRole));
+router.patch('/users/:id/role', requireSuperAdmin, validateObjectIdParam('id'), validateUpdateAdmin, WrapAsync(updateUserRole));
+router.delete('/users/:id', requireSuperAdmin, validateObjectIdParam('id'), WrapAsync(deleteUser));
 
 export default router;

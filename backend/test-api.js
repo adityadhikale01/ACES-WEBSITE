@@ -4,14 +4,8 @@ process.env.NODE_ENV = 'test';
 
 import mongoose from 'mongoose';
 import app from './server.js';
-import User from './features/auth/userModel.js';
-import Event from './features/events/eventModel.js';
-import TeamMember from './features/team/teamModel.js';
-import Designation from './features/team/designationModel.js';
-import Activity from './features/activities/activityModel.js';
-import { Album } from './features/gallery/galleryModel.js';
-import SiteContent from './features/content/contentModel.js';
 import { seedDatabase } from './init/seed.js';
+import ContactMessage from './features/contact/contactModel.js';
 
 let passed = 0;
 let failed = 0;
@@ -28,7 +22,7 @@ function assert(condition, testName) {
 
 async function runTests() {
   console.log('\n======================================================');
-  console.log('🏁 RUNNING ACES BACKEND (EXPRESS 5 + ES MODULES) TESTS');
+  console.log('🏁 RUNNING ACES 2-ROLE & MINIMAL ADMIN TEST SUITE');
   console.log('======================================================\n');
 
   const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/aces_kbtcoe';
@@ -52,49 +46,38 @@ async function runTests() {
     const healthData = await healthRes.json();
     assert(healthRes.status === 200 && healthData.status === 'healthy', 'Health check returns healthy');
 
-    // 2. Events list
-    const eventsRes = await fetch(`${baseUrl}/api/v1/events`);
+    // 2. Public Events list (upcoming + past with status=ALL)
+    const eventsRes = await fetch(`${baseUrl}/api/v1/events?status=ALL`);
     const eventsData = await eventsRes.json();
-    assert(eventsRes.status === 200 && eventsData.events.length >= 3, `GET /api/v1/events returns ${eventsData.events?.length} events`);
+    assert(
+      eventsRes.status === 200 && eventsData.events.length >= 4,
+      `GET /api/v1/events?status=ALL returns live & past events (${eventsData.events?.length})`
+    );
 
-    // 3. Team list
+    // 3. Pure Hierarchical Team Directory
     const teamRes = await fetch(`${baseUrl}/api/v1/team`);
     const teamData = await teamRes.json();
-    assert(teamRes.status === 200 && teamData.members.length >= 6, `GET /api/v1/team returns ${teamData.members?.length} committee members`);
+    assert(
+      teamRes.status === 200 &&
+        teamData.members.length >= 10 &&
+        Boolean(teamData.team?.president) &&
+        Array.isArray(teamData.team?.executives),
+      `GET /api/v1/team returns pure TeamMember hierarchy (${teamData.members?.length} members)`
+    );
 
-    // 4. Contact inquiry
-    const contactRes = await fetch(`${baseUrl}/api/v1/contact`, {
+    // 4. Legacy self-registration & membership applications disabled
+    const legacyRegRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Pooja Patil',
-        email: 'pooja.patil@kbtcoe.in',
-        subject: 'Workshop Query',
-        message: 'Are second year students eligible for the Hackathon?',
-      }),
+      body: JSON.stringify({ name: 'Test', email: 't@t.com', password: 'Password123' }),
     });
-    const contactData = await contactRes.json();
-    assert(contactRes.status === 201 && contactData.success === true, 'POST /api/v1/contact accepts student inquiry');
+    assert(legacyRegRes.status === 404, 'Member self-registration (/auth/register) cleanly removed (404)');
 
-    // 5. Auth registration
-    const studentEmail = `student-${Date.now()}@kbtcoe.in`;
-    const regRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Rohan Sharma',
-        email: studentEmail,
-        password: 'Password@123',
-        department: 'Computer Engineering',
-        academicYear: 'TE',
-      }),
-    });
-    const regData = await regRes.json();
-    assert(regRes.status === 201 && !!regData.token, 'POST /api/v1/auth/register registers student and returns JWT');
-    const studentToken = regData.token;
+    const legacyAppRes = await fetch(`${baseUrl}/api/v1/applications`);
+    assert(legacyAppRes.status === 404, 'Membership applications endpoint cleanly removed (404)');
 
-    // 6. Superadmin Login
-    const adminLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+    // 5. Superadmin Login
+    const superLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -102,400 +85,601 @@ async function runTests() {
         password: 'AcesAdmin@2026',
       }),
     });
+    const superLoginData = await superLoginRes.json();
+    assert(
+      superLoginRes.status === 200 && superLoginData.user?.role === 'SUPER_ADMIN',
+      'Superadmin login succeeds (role: SUPER_ADMIN)'
+    );
+    const superToken = superLoginData.token;
+
+    // 6. Event Admin Login
+    const adminLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'events.admin@kbtcoe.org',
+        password: 'AcesEvent@2026',
+      }),
+    });
     const adminLoginData = await adminLoginRes.json();
-    assert(adminLoginRes.status === 200 && adminLoginData.user?.role === 'SUPER_ADMIN', 'Superadmin login succeeds');
-    const adminToken = adminLoginData.token;
+    assert(
+      adminLoginRes.status === 200 && adminLoginData.user?.role === 'ADMIN',
+      'Event Admin login succeeds (role: ADMIN)'
+    );
+    const eventAdminToken = adminLoginData.token;
 
-    // 7. Admin Stats
-    const statsRes = await fetch(`${baseUrl}/api/v1/admin/stats`, {
-      headers: { Authorization: `Bearer ${adminToken}` },
-    });
-    const statsData = await statsRes.json();
-    assert(statsRes.status === 200 && statsData.stats?.totalEvents >= 3, 'Superadmin fetches system analytics');
-
-    // 8. Faculty Login & Permissions
-    const facLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'faculty.aces@kbtcoe.org',
-        password: 'AcesFaculty@2026',
-      }),
-    });
-    const facLoginData = await facLoginRes.json();
-    assert(facLoginRes.status === 200 && facLoginData.user?.role === 'FACULTY', 'Faculty Coordinator logs in');
-    const facultyToken = facLoginData.token;
-
-    // Faculty creates activity
-    const facActRes = await fetch(`${baseUrl}/api/v1/activities`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${facultyToken}`,
-      },
-      body: JSON.stringify({
-        title: 'Industry Expert Session on Cloud Systems',
-        type: 'ACTIVITY',
-        category: 'EXPERT_TALK',
-        description: 'Session conducted by Senior Architect on Kubernetes microservices.',
-      }),
-    });
-    const facActData = await facActRes.json();
-    assert(facActRes.status === 201 && !!facActData.item?.title, 'Faculty creates departmental activity');
-
-    // RBAC: Faculty cannot delete events
-    const facDelEventRes = await fetch(`${baseUrl}/api/v1/events/dummy-id`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${facultyToken}` },
-    });
-    assert(facDelEventRes.status === 403, 'RBAC Enforced: Faculty account forbidden from deleting events (403)');
-
-    // 9. President Login & Permissions
-    const presLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'president.aces@kbtcoe.org',
-        password: 'AcesPresident@2026',
-      }),
-    });
-    const presLoginData = await presLoginRes.json();
-    assert(presLoginRes.status === 200 && presLoginData.user?.role === 'PRESIDENT', 'Club President logs in');
-    const presidentToken = presLoginData.token;
-
-    // RBAC: President cannot modify website branding
-    const presBrandRes = await fetch(`${baseUrl}/api/v1/content/branding`, {
+    // 7. Strict 2-Role RBAC Checks
+    const adminContentAttempt = await fetch(`${baseUrl}/api/v1/content/branding`, {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${presidentToken}`,
-      },
-      body: JSON.stringify({ data: { clubName: 'Hacked' } }),
-    });
-    assert(presBrandRes.status === 403, 'RBAC Enforced: President forbidden from changing CMS branding (403)');
-
-    // RBAC: President cannot assign security roles
-    const presRoleRes = await fetch(`${baseUrl}/api/v1/admin/users/dummy-id/role`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${presidentToken}`,
-      },
-      body: JSON.stringify({ role: 'SUPER_ADMIN' }),
-    });
-    assert(presRoleRes.status === 403, 'RBAC Enforced: President forbidden from assigning security roles (403)');
-
-    // 10. Post Assignment on Platform Member (Change 1 & 4)
-    const assignPostRes = await fetch(`${baseUrl}/api/v1/team/assign-post/${studentEmail}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({
-        assignedPost: 'Vice President of Technical Affairs',
-        postCategory: 'VICE_PRESIDENT',
-        displayOrder: 2,
-        isPublishedOnTeam: true,
-      }),
-    });
-    const assignPostData = await assignPostRes.json();
-    assert(assignPostRes.status === 200 && assignPostData.user?.assignedPost === 'Vice President of Technical Affairs', 'Superadmin dynamically assigns Vice President post to platform member');
-
-    // 11. OTP Email Verification & Membership Application Flow
-    const applicantEmail = `sneha-${Date.now()}@kbtcoe.org`;
-
-    // 11a. Send OTP to applicant email
-    const sendOtpRes = await fetch(`${baseUrl}/api/v1/applications/send-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: applicantEmail }),
-    });
-    const sendOtpData = await sendOtpRes.json();
-    assert(sendOtpRes.status === 200 && sendOtpData.success === true && !!sendOtpData.devOtp, 'Applicant receives 6-digit OTP code on email for ACES membership intake');
-    const otp = sendOtpData.devOtp;
-
-    // 11b. Verify OTP code
-    const verifyOtpRes = await fetch(`${baseUrl}/api/v1/applications/verify-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: applicantEmail, otp }),
-    });
-    const verifyOtpData = await verifyOtpRes.json();
-    assert(verifyOtpRes.status === 200 && verifyOtpData.success === true, 'Applicant email successfully verified via 6-digit OTP');
-
-    // 11c. Submit Membership Application
-    const appSubmitRes = await fetch(`${baseUrl}/api/v1/applications`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        fullName: 'Sneha Kulkarni',
-        email: applicantEmail,
-        phone: '9876543210',
-        department: 'Computer Engineering',
-        academicYear: 'SE',
-        reasonForJoining: 'Eager to contribute to departmental workshops and web dev team.',
-        areasOfInterest: ['Web Development', 'Event Coordination'],
-      }),
-    });
-    const appSubmitData = await appSubmitRes.json();
-    assert(appSubmitRes.status === 201 && !!appSubmitData.application?._id, 'Student submits verified membership application');
-
-    // 11d. Superadmin Approval & Credential Dispatch Email
-    const appReviewRes = await fetch(`${baseUrl}/api/v1/applications/${appSubmitData.application._id}/review`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({
-        status: 'APPROVED',
-        assignedPost: 'Execution Team Lead',
-        postCategory: 'EXECUTION_TEAM',
-        adminNotes: 'Welcome aboard Sneha! Check your credentials below.',
-      }),
-    });
-    const appReviewData = await appReviewRes.json();
-    assert(appReviewRes.status === 200 && appReviewData.application?.status === 'APPROVED', 'Superadmin approves membership; credentials and automated email dispatched');
-
-    // 11e. Submit second application and test rejection email with feedback
-    const rejectedEmail = `rahul-${Date.now()}@kbtcoe.org`;
-    await fetch(`${baseUrl}/api/v1/applications/send-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: rejectedEmail }),
-    });
-    const rejOtpRes = await fetch(`${baseUrl}/api/v1/applications/send-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: rejectedEmail }),
-    });
-    const rejOtpData = await rejOtpRes.json();
-    await fetch(`${baseUrl}/api/v1/applications/verify-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: rejectedEmail, otp: rejOtpData.devOtp }),
-    });
-    const rejAppRes = await fetch(`${baseUrl}/api/v1/applications`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        fullName: 'Rahul More',
-        email: rejectedEmail,
-        phone: '9822114455',
-        academicYear: 'FE',
-        reasonForJoining: 'Want to learn programming.',
-        areasOfInterest: ['Public Relations & Outreach'],
-      }),
-    });
-    const rejAppData = await rejAppRes.json();
-
-    const rejectActionRes = await fetch(`${baseUrl}/api/v1/applications/${rejAppData.application._id}/review`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({
-        status: 'REJECTED',
-        adminNotes: 'Due to domain vacancies being full, please attend our open technical workshops and re-apply in the next intake.',
-      }),
-    });
-    const rejectActionData = await rejectActionRes.json();
-    assert(
-      rejectActionRes.status === 200 && rejectActionData.application?.status === 'REJECTED',
-      'Superadmin rejects application; automated rejection feedback email dispatched'
-    );
-
-    // 11f. Export Applications CSV
-    const exportRes = await fetch(`${baseUrl}/api/v1/applications/export`, {
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ data: { clubName: 'Unauthorized' } }),
     });
     assert(
-      exportRes.status === 200 && exportRes.headers.get('content-type')?.includes('text/csv'),
-      'Superadmin exports membership applications dossier as CSV for club records'
+      adminContentAttempt.status === 403,
+      'RBAC Enforced: Event Admin (ADMIN) forbidden from Website Contents (403)'
     );
 
-    // 12. Guest Event Registration without platform login (Change 3)
-    const activeEvent = eventsData.events[0];
-    const guestEmail = `karan-${Date.now()}@gmail.com`;
+    const adminTeamAttempt = await fetch(`${baseUrl}/api/v1/team`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ name: 'Test', tier: 'COMMITTEE', designation: 'Member' }),
+    });
+    assert(
+      adminTeamAttempt.status === 403,
+      'RBAC Enforced: Event Admin (ADMIN) forbidden from modifying Team Hierarchy (403)'
+    );
+
+    const adminUsersAttempt = await fetch(`${baseUrl}/api/v1/admin/users`, {
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+    assert(
+      adminUsersAttempt.status === 403,
+      'RBAC Enforced: Event Admin (ADMIN) forbidden from viewing Admin Accounts (403)'
+    );
+
+    // 8. Superadmin Website Contents & Contact Details Management
+    const currentBrandRes = await fetch(`${baseUrl}/api/v1/content/branding`);
+    const currentBrandData = await currentBrandRes.json();
+    const origBrand = currentBrandData.data || {};
+
+    const updateBrandRes = await fetch(`${baseUrl}/api/v1/content/branding`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+      body: JSON.stringify({
+        data: {
+          ...origBrand,
+          contactPhone: '+91 253 2571439',
+        },
+      }),
+    });
+    assert(updateBrandRes.status === 200, 'Superadmin updates Website Contents & Contact Details');
+
+    // 9. Superadmin Creates & Deletes Temp Event Admin Account
+    const tempAdminEmail = `coord-${Date.now()}@kbtcoe.org`;
+    const createAdminRes = await fetch(`${baseUrl}/api/v1/admin/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+      body: JSON.stringify({
+        name: 'Temp Event Coordinator',
+        email: tempAdminEmail,
+        password: 'TempPassword@123',
+        role: 'ADMIN',
+      }),
+    });
+    const createAdminData = await createAdminRes.json();
+    assert(
+      createAdminRes.status === 201 && createAdminData.user?.role === 'ADMIN',
+      'Superadmin creates new Event Admin (ADMIN) account'
+    );
+
+    const delAdminRes = await fetch(`${baseUrl}/api/v1/admin/users/${createAdminData.user._id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${superToken}` },
+    });
+    assert(delAdminRes.status === 200, 'Superadmin deletes temporary Event Admin account');
+
+    // 10. Superadmin Team Hierarchy Add, Reorder Check & Cleanup
+    const addTeamRes = await fetch(`${baseUrl}/api/v1/team`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+      body: JSON.stringify({
+        name: 'Temp Verification Lead',
+        tier: 'EXECUTIVE',
+        designation: 'QA Technical Lead',
+        academicYear: 'TE',
+        displayOrder: 99,
+      }),
+    });
+    const addTeamData = await addTeamRes.json();
+    assert(
+      addTeamRes.status === 201 && addTeamData.member?.tier === 'EXECUTIVE',
+      'Superadmin adds member directly into Team Hierarchy (no user profile required)'
+    );
+
+    const delTeamRes = await fetch(`${baseUrl}/api/v1/team/${addTeamData.member._id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${superToken}` },
+    });
+    assert(delTeamRes.status === 200, 'Superadmin removes team member cleanly');
+
+    // 11. Event Admin (ADMIN) Event Operations Desk CRUD + Poster + Payment QR Upload
+    const createEvRes = await fetch(`${baseUrl}/api/v1/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({
+        title: 'AI Systems Bootcamp (Test)',
+        description: 'Hands-on testing event for Operations Desk.',
+        category: 'WORKSHOP',
+        startDate: new Date(Date.now() + 86400000 * 7).toISOString(),
+        venue: 'Lab 01',
+        isPaid: false,
+      }),
+    });
+    const createEvData = await createEvRes.json();
+    assert(
+      createEvRes.status === 201 && !!createEvData.event?._id,
+      'Event Admin (ADMIN) creates live event in Operations Desk'
+    );
+    const testEventId = createEvData.event._id;
+
+    // 12. Guest Event Registration without login + Free Ticket Email Dispatch
     const guestRegRes = await fetch(`${baseUrl}/api/v1/registrations`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        eventId: activeEvent._id,
-        fullName: 'Karan Deshmukh',
-        email: guestEmail,
+        eventId: testEventId,
+        fullName: 'Vikram Shinde',
+        email: `vikram-${Date.now()}@kbtcoe.in`,
         phone: '9822334455',
-        college: 'NDMVP KBTCOE',
-        department: 'Computer Engineering',
         academicYear: 'TE',
       }),
     });
     const guestRegData = await guestRegRes.json();
-    assert(guestRegRes.status === 201 && !!guestRegData.registration?.ticketId, `Guest event registration succeeds without login (Ticket ID: ${guestRegData.registration?.ticketId})`);
+    assert(
+      guestRegRes.status === 201 && !!guestRegData.registration?.ticketId,
+      `Public event registration succeeds without login (Ticket ID: ${guestRegData.registration?.ticketId})`
+    );
+    const testTicketId = guestRegData.registration.ticketId;
 
-    // 13. Free Event Registration with Ticket Pass & WhatsApp Group (Change 1)
-    const freeEvent = eventsData.events.find((e) => !e.isPaid) || activeEvent;
-    const freeStudentEmail = `tanvi-${Date.now()}@kbtcoe.in`;
-    const freeRegRes = await fetch(`${baseUrl}/api/v1/registrations`, {
+    // 13. Event Admin QR Attendance Check-In & Duplicate Detection
+    const scanRes = await fetch(`${baseUrl}/api/v1/registrations/scan-checkin`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        eventId: freeEvent._id,
-        fullName: 'Tanvi Joshi',
-        email: freeStudentEmail,
-        phone: '9890123456',
-        college: 'NDMVP KBTCOE',
-        department: 'Computer Engineering',
-        academicYear: 'SE',
-      }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ ticketId: testTicketId, eventId: testEventId }),
     });
-    const freeRegData = await freeRegRes.json();
+    const scanData = await scanRes.json();
     assert(
-      freeRegRes.status === 201 &&
-        ['REGISTERED', 'CONFIRMED'].includes(freeRegData.registration?.status) &&
-        !!freeRegData.registration?.ticketId,
-      `Free event registration automatically confirmed with Ticket ID & confirmation email dispatched (${freeRegData.registration?.ticketId})`
+      scanRes.status === 200 && scanData.newlyCheckedIn === true,
+      'Event Admin checks in attendee via QR / Ticket scanner'
     );
 
-    // 14. Event Operations Desk: Attendee Check-In Toggle (Change 2)
-    const regIdToCheckIn = freeRegData.registration?._id;
-    const checkInRes = await fetch(`${baseUrl}/api/v1/registrations/${regIdToCheckIn}/attendance`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({ attended: true }),
-    });
-    const checkInData = await checkInRes.json();
-    assert(
-      checkInRes.status === 200 && checkInData.registration?.attended === true,
-      'Event Operations Desk: Attendee check-in status toggled to attended: true'
-    );
-
-    // 15. Superadmin Mail Service: Live Test Email (Change 1)
-    const testEmailRes = await fetch(`${baseUrl}/api/v1/content/send-test-email`, {
+    const dupScanRes = await fetch(`${baseUrl}/api/v1/registrations/scan-checkin`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({
-        recipient: 'test.organizer@kbtcoe.org',
-        message: 'ACES automated verification test dispatch.',
-      }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ ticketId: testTicketId, eventId: testEventId }),
     });
-    const testEmailData = await testEmailRes.json();
+    const dupScanData = await dupScanRes.json();
     assert(
-      testEmailRes.status === 200 && testEmailData.success === true,
-      `Superadmin Email Setting: Live Test Email dispatched successfully (${testEmailData.message})`
+      dupScanRes.status === 200 && dupScanData.alreadyCheckedIn === true,
+      'QR Scanner detects duplicate scan cleanly'
     );
 
-    // 16. Past Event Operations: Close Event Status (Change 2)
-    const closeEventRes = await fetch(`${baseUrl}/api/v1/events/${freeEvent._id}`, {
+    // 14. Move event to Past Events Archive & Delete Test Event
+    const closeRes = await fetch(`${baseUrl}/api/v1/events/${testEventId}`, {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({ status: 'CLOSED' }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ status: 'COMPLETED' }),
     });
-    const closeEventData = await closeEventRes.json();
+    assert(closeRes.status === 200, 'Event Admin marks event COMPLETED for Past Events section');
+
+    const delEvRes = await fetch(`${baseUrl}/api/v1/events/${testEventId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+    assert(delEvRes.status === 200, 'Event Admin deletes test event & cascades registrations');
+
+    // 15. Past Events Gallery Album Creation with Google Drive Link
+    const driveUrl = 'https://drive.google.com/drive/folders/test-aces-album';
+    const albumCreateRes = await fetch(`${baseUrl}/api/v1/gallery/albums`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({
+        title: `Test Past Event Gallery ${Date.now()}`,
+        category: 'FLAGSHIP',
+        description: 'Testing Drive Link support in Past Events Gallery',
+        driveLink: driveUrl,
+        isPublished: true,
+      }),
+    });
+    const albumCreateData = await albumCreateRes.json();
     assert(
-      closeEventRes.status === 200 && closeEventData.event?.status === 'CLOSED',
-      'Event Operations Desk: Past event status successfully closed / completed by organizer'
+      albumCreateRes.status === 201 && albumCreateData.album?.driveLink === driveUrl,
+      'Event Admin creates Past Event Gallery album with Google Drive link'
     );
 
-    // 17. Event Poster Upload (A4 High-Res Poster)
-    const fakePosterBuffer = Buffer.from('FAKE_A4_IMAGE_DATA_PNG');
-    const boundary = '----WebKitFormBoundary' + Math.random().toString(36).substring(2);
+    const albumDetailRes = await fetch(`${baseUrl}/api/v1/gallery/albums/${albumCreateData.album._id}`);
+    const albumDetailData = await albumDetailRes.json();
+    assert(
+      albumDetailRes.status === 200 && albumDetailData.album?.driveLink === driveUrl,
+      'Public gallery returns Google Drive link accurately'
+    );
+
+    const delAlbumRes = await fetch(`${baseUrl}/api/v1/gallery/albums/${albumCreateData.album._id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+    assert(delAlbumRes.status === 200, 'Gallery album deleted cleanly');
+
+    // 16. A4 Poster & Payment QR Uploads
+    const fakeBuffer = Buffer.from('FAKE_PNG_IMAGE_BYTES');
+    const boundary = '----ACESBoundary' + Date.now();
     const posterBody = Buffer.concat([
-      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="poster"; filename="a4_poster.png"\r\nContent-Type: image/png\r\n\r\n`),
-      fakePosterBuffer,
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="poster"; filename="poster.png"\r\nContent-Type: image/png\r\n\r\n`),
+      fakeBuffer,
       Buffer.from(`\r\n--${boundary}--\r\n`),
     ]);
-
-    const uploadPosterRes = await fetch(`${baseUrl}/api/v1/events/upload-poster`, {
+    const upPosterRes = await fetch(`${baseUrl}/api/v1/events/upload-poster`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${adminToken}`,
+        Authorization: `Bearer ${eventAdminToken}`,
         'Content-Type': `multipart/form-data; boundary=${boundary}`,
       },
       body: posterBody,
     });
-    const uploadPosterData = await uploadPosterRes.json();
+    const upPosterData = await upPosterRes.json();
+    assert(upPosterRes.status === 200 && !!upPosterData.posterUrl, 'A4 Poster upload works cleanly');
+
+    const qrBody = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="qr"; filename="upi_qr.png"\r\nContent-Type: image/png\r\n\r\n`),
+      fakeBuffer,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const upQrRes = await fetch(`${baseUrl}/api/v1/events/upload-payment-qr`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${eventAdminToken}`,
+        'Content-Type': `multipart/form-data; boundary=${boundary}`,
+      },
+      body: qrBody,
+    });
+    const upQrData = await upQrRes.json();
+    assert(upQrRes.status === 200 && !!upQrData.paymentQrUrl, 'Paid Event UPI QR upload works cleanly');
+
+    // 17. Closed / Past Event Locks (Registration, Attendance, QR Scan, Payment Review) & Unconditional Delete
+    const pastDate = new Date(Date.now() - 86400000 * 3).toISOString();
+    const createPaidEvRes = await fetch(`${baseUrl}/api/v1/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({
+        title: `Paid Hackathon Archive Lock Test ${Date.now()}`,
+        description: 'Tests payment verification lock and deletion after event date passes.',
+        category: 'HACKATHON',
+        startDate: new Date(Date.now() + 86400000).toISOString(),
+        venue: 'Main Auditorium',
+        isPaid: true,
+        feeAmount: 19900,
+      }),
+    });
+    const createPaidEvData = await createPaidEvRes.json();
+    const paidEventId = createPaidEvData.event?._id;
+    assert(createPaidEvRes.status === 201 && !!paidEventId, 'Paid test event created');
+
+    // Paid registration #1 (multipart with receipt PNG image) -> verified before close
+    const payBoundary = '----ACESPayBoundary' + Date.now();
+    const payFormBody = Buffer.concat([
+      Buffer.from(`--${payBoundary}\r\nContent-Disposition: form-data; name="eventId"\r\n\r\n${paidEventId}\r\n`),
+      Buffer.from(`--${payBoundary}\r\nContent-Disposition: form-data; name="fullName"\r\n\r\nSneha Kulkarni\r\n`),
+      Buffer.from(`--${payBoundary}\r\nContent-Disposition: form-data; name="email"\r\n\r\nsneha-${Date.now()}@kbtcoe.in\r\n`),
+      Buffer.from(`--${payBoundary}\r\nContent-Disposition: form-data; name="phone"\r\n\r\n9876543210\r\n`),
+      Buffer.from(`--${payBoundary}\r\nContent-Disposition: form-data; name="academicYear"\r\n\r\nBE\r\n`),
+      Buffer.from(`--${payBoundary}\r\nContent-Disposition: form-data; name="utrReference"\r\n\r\n412345678901\r\n`),
+      Buffer.from(`--${payBoundary}\r\nContent-Disposition: form-data; name="screenshot"; filename="receipt.png"\r\nContent-Type: image/png\r\n\r\n`),
+      fakeBuffer,
+      Buffer.from(`\r\n--${payBoundary}--\r\n`),
+    ]);
+
+    const paidRegRes = await fetch(`${baseUrl}/api/v1/registrations`, {
+      method: 'POST',
+      headers: { 'Content-Type': `multipart/form-data; boundary=${payBoundary}` },
+      body: payFormBody,
+    });
+    const paidRegData = await paidRegRes.json();
     assert(
-      uploadPosterRes.status === 200 && uploadPosterData.success === true && !!uploadPosterData.posterUrl,
-      `Event Poster Upload: A4 Poster successfully saved (${uploadPosterData.posterUrl})`
+      paidRegRes.status === 201 && !!paidRegData.registration?._id,
+      'Paid event guest registration with receipt screenshot & UTR submits cleanly'
     );
 
-    // 18. QR Code Check-In Scanner (Attendee Check-In)
-    // Reopen event for fresh test registration
-    await fetch(`${baseUrl}/api/v1/events/${freeEvent._id}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({ status: 'PUBLISHED' }),
-    });
-
-    const freshStudentEmail = `vikram-${Date.now()}@kbtcoe.in`;
-    const freshRegRes = await fetch(`${baseUrl}/api/v1/registrations`, {
+    // Second registration left PENDING to test post-close verification lock
+    const paidPendingRes = await fetch(`${baseUrl}/api/v1/registrations`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        eventId: freeEvent._id,
-        fullName: 'Vikram Shinde',
-        email: freshStudentEmail,
-        phone: '9822334455',
-        department: 'Computer Engineering',
+        eventId: paidEventId,
+        fullName: 'Rohan Joshi',
+        email: `rohan-${Date.now()}@kbtcoe.in`,
+        phone: '9822001122',
         academicYear: 'TE',
+        utrReference: '499887766554',
       }),
     });
-    const freshRegData = await freshRegRes.json();
-    const freshTicketId = freshRegData.registration?.ticketId;
+    assert(paidPendingRes.status === 201, 'Second pending paid registration recorded cleanly');
 
-    const scanCheckinRes = await fetch(`${baseUrl}/api/v1/registrations/scan-checkin`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({
-        ticketId: freshTicketId,
-        eventId: freeEvent._id,
-      }),
+    const paymentsQueueRes = await fetch(`${baseUrl}/api/v1/payments/admin/all?eventId=${paidEventId}`, {
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
     });
-    const scanCheckinData = await scanCheckinRes.json();
+    const paymentsQueueData = await paymentsQueueRes.json();
+    const verifiedTargetPayment = paymentsQueueData.payments?.find((p) => p.utrNumber === '412345678901');
+    const pendingTargetPayment = paymentsQueueData.payments?.find((p) => p.utrNumber === '499887766554');
+    const verifiedPaymentId = verifiedTargetPayment?._id;
+    const testPaymentId = pendingTargetPayment?._id;
     assert(
-      scanCheckinRes.status === 200 && scanCheckinData.success === true && scanCheckinData.newlyCheckedIn === true,
-      `QR Scanner: Attendee check-in confirmed via QR/Ticket (${scanCheckinData.message})`
+      paymentsQueueRes.status === 200 && !!verifiedPaymentId && !!testPaymentId,
+      'Admin payments queue captures both PaymentProof records without large buffer bloat'
     );
 
-    // 19. Duplicate QR Scan Detection
-    const duplicateScanRes = await fetch(`${baseUrl}/api/v1/registrations/scan-checkin`, {
+    const approveFirstPayRes = await fetch(`${baseUrl}/api/v1/payments/admin/${verifiedPaymentId}/verify`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ status: 'VERIFIED' }),
+    });
+    assert(approveFirstPayRes.status === 200, 'Admin verifies first paid registration before event close');
+
+    // Move paid event to a past date & CLOSED status (partial update MUST NOT wipe isPaid or fee!)
+    const lockCloseRes = await fetch(`${baseUrl}/api/v1/events/${paidEventId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ status: 'CLOSED', startDate: pastDate }),
+    });
+    const lockCloseData = await lockCloseRes.json();
+    assert(
+      lockCloseRes.status === 200 &&
+        lockCloseData.event?.isPaid === true &&
+        lockCloseData.event?.fee === 19900 &&
+        lockCloseData.event?.feeAmountInPaise === 19900,
+      'Closing paid event strictly preserves isPaid=true and fee=19900 (never turns into free event)'
+    );
+
+    const closedScreenshotRes = await fetch(`${baseUrl}/api/v1/payments/screenshot/${verifiedPaymentId}`, {
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+    assert(
+      closedScreenshotRes.status === 200,
+      'Payment receipt screenshot remains permanently accessible after event closes (200)'
+    );
+
+    const auditSyncRes = await fetch(`${baseUrl}/api/v1/payments/admin/sync-drive/${paidEventId}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
-      },
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+    const auditSyncData = await auditSyncRes.json();
+    assert(
+      auditSyncRes.status === 200 &&
+        auditSyncData.audit?.verifiedCount === 1 &&
+        auditSyncData.audit?.totalCollectedRupees === '199.00',
+      'Audit sync summarizes permanent total collected money (Rs. 199.00) & attendance records'
+    );
+
+    const closedRegAttempt = await fetch(`${baseUrl}/api/v1/registrations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        ticketId: freshTicketId,
-        eventId: freeEvent._id,
+        eventId: paidEventId,
+        fullName: 'Late Visitor',
+        email: `late-${Date.now()}@kbtcoe.in`,
+        phone: '9123456780',
+        academicYear: 'SE',
       }),
     });
-    const duplicateScanData = await duplicateScanRes.json();
-    assert(
-      duplicateScanRes.status === 200 && duplicateScanData.alreadyCheckedIn === true,
-      `QR Scanner: Duplicate scan detected & warned properly (${duplicateScanData.message})`
+    assert(closedRegAttempt.status === 400, 'Closed event blocks new public registrations (400)');
+
+    const closedAttendanceAttempt = await fetch(
+      `${baseUrl}/api/v1/registrations/${paidRegData.registration._id}/attendance`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+        body: JSON.stringify({ attended: true }),
+      }
     );
+    assert(
+      closedAttendanceAttempt.status === 400,
+      'Closed event locks manual registration attendance toggle (400)'
+    );
+
+    const closedScanAttempt = await fetch(`${baseUrl}/api/v1/registrations/scan-checkin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({
+        ticketId: paidRegData.registration.ticketId,
+        eventId: paidEventId,
+      }),
+    });
+    assert(closedScanAttempt.status === 400, 'Closed event locks QR scanner check-in (400)');
+
+    const closedPayAttempt = await fetch(`${baseUrl}/api/v1/payments/admin/${testPaymentId}/verify`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ decision: 'VERIFIED' }),
+    });
+    assert(closedPayAttempt.status === 400, 'Closed event locks payment verification decisions (400)');
+
+    const delClosedPastEvRes = await fetch(`${baseUrl}/api/v1/events/${paidEventId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+    assert(
+      delClosedPastEvRes.status === 200,
+      'Admin can delete a closed/past-date event anytime (200)'
+    );
+
+    // 18. Visitor Contact Message -> Email Dispatched to Club President
+    const contactRes = await fetch(`${baseUrl}/api/v1/contact`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Aarav Deshmukh',
+        email: 'aarav.visitor@example.com',
+        subject: 'Sponsorship & Collaboration Query',
+        message: 'Hello ACES President, our tech community would like to co-host a workshop.',
+      }),
+    });
+    const contactData = await contactRes.json();
+    assert(
+      contactRes.status === 201 &&
+        contactData.success === true &&
+        contactData.emailDelivered === true &&
+        !!contactData.notifiedEmail &&
+        !!contactData.data?.id,
+      `Visitor contact message saved and routed to President email (${contactData.notifiedEmail})`
+    );
+    await ContactMessage.deleteMany({ email: 'aarav.visitor@example.com' });
+
+    // 19. AdminDashboard-shaped Event Creation (empty slug / optional fields) & Update
+    const dashEvRes = await fetch(`${baseUrl}/api/v1/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({
+        title: `Dashboard Flow Event ${Date.now()}`,
+        slug: '',
+        subtitle: '',
+        description: 'Testing exact AdminDashboard event form payload with empty slug and optional dates.',
+        category: 'WORKSHOP',
+        venue: 'Dept. of Computer Engineering, MVPS KBTCOE Nashik',
+        isOnline: false,
+        startDate: new Date(Date.now() + 86400000 * 10).toISOString(),
+        endDate: null,
+        timeString: '10:00 AM - 1:00 PM',
+        registrationDeadline: null,
+        capacity: 100,
+        eligibility: 'OPEN_TO_ALL',
+        status: 'PUBLISHED',
+        posterUrl: '',
+        isPaid: false,
+        fee: 0,
+        paymentQrUrl: '',
+        upiQrCodeUrl: '',
+        paymentUpiId: 'aces.kbtcoe@upi',
+        whatsappGroupUrl: 'https://chat.whatsapp.com/ACES-KBTCOE-Events',
+        isGroupEvent: false,
+        maxGroupSize: 4,
+      }),
+    });
+    const dashEvData = await dashEvRes.json();
+    assert(
+      dashEvRes.status === 201 && !!dashEvData.event?._id && !!dashEvData.event?.slug,
+      'AdminDashboard event creation with empty slug & optional nulls succeeds cleanly'
+    );
+
+    if (dashEvData.event?._id) {
+      const dashUpdRes = await fetch(`${baseUrl}/api/v1/events/${dashEvData.event._id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+        body: JSON.stringify({
+          slug: '',
+          venue: 'Main Seminar Hall',
+          capacity: null,
+        }),
+      });
+      const dashUpdData = await dashUpdRes.json();
+      assert(
+        dashUpdRes.status === 200 && dashUpdData.event?.venue === 'Main Seminar Hall' && !!dashUpdData.event?.slug,
+        'Event update preserves valid slug even when empty slug is sent'
+      );
+
+      await fetch(`${baseUrl}/api/v1/events/${dashEvData.event._id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${eventAdminToken}` },
+      });
+    }
+
+    // 20. Comprehensive Joi Validation & ObjectId Error Handling Across Modules
+    const badPaidEvent = await fetch(`${baseUrl}/api/v1/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({
+        title: 'Invalid Paid Event',
+        description: 'Missing positive fee on paid event.',
+        startDate: new Date(Date.now() + 86400000).toISOString(),
+        isPaid: true,
+        fee: 0,
+      }),
+    });
+    assert(badPaidEvent.status === 400, 'Joi rejects paid event with Rs. 0 fee (400)');
+
+    const badShortEvent = await fetch(`${baseUrl}/api/v1/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({
+        title: 'A',
+        description: 'Hi',
+        startDate: '',
+      }),
+    });
+    assert(badShortEvent.status === 400, 'Joi rejects event with invalid title/description/date (400)');
+
+    const badObjIdRes = await fetch(`${baseUrl}/api/v1/events/not-a-valid-object-id`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+    assert(badObjIdRes.status === 400, 'Malformed ObjectId cleanly handled as 400 (no 500 CastError)');
+
+    const badRegRes = await fetch(`${baseUrl}/api/v1/registrations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventId: 'bad-id',
+        fullName: 'X',
+        email: 'not-an-email',
+      }),
+    });
+    assert(badRegRes.status === 400, 'Joi validates public event registration payload (400)');
+
+    const badTeamRes = await fetch(`${baseUrl}/api/v1/team`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+      body: JSON.stringify({
+        name: 'Valid Name',
+        designation: 'Lead',
+        linkedinUrl: 'not-a-url',
+      }),
+    });
+    assert(badTeamRes.status === 400, 'Joi rejects invalid LinkedIn URL on team creation (400)');
+
+    const badGalleryRes = await fetch(`${baseUrl}/api/v1/gallery/albums`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({
+        title: 'Valid Album',
+        driveLink: 'invalid-drive-url',
+      }),
+    });
+    assert(badGalleryRes.status === 400, 'Joi rejects invalid Google Drive URL on gallery creation (400)');
+
+    const badAdminRes = await fetch(`${baseUrl}/api/v1/admin/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+      body: JSON.stringify({
+        name: 'Short Pass Admin',
+        email: 'bad-email',
+        password: '123',
+      }),
+    });
+    assert(badAdminRes.status === 400, 'Joi rejects invalid email and short password on admin creation (400)');
+
+    const badContactRes = await fetch(`${baseUrl}/api/v1/contact`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'T',
+        email: 'invalid-email',
+        message: '',
+      }),
+    });
+    assert(badContactRes.status === 400, 'Joi rejects malformed visitor contact message (400)');
 
     console.log('\n======================================================');
     console.log(`🏁 TEST EXECUTION COMPLETE: ${passed} PASSED, ${failed} FAILED`);
     console.log('======================================================\n');
+    if (failed > 0) process.exitCode = 1;
   } finally {
     server.close();
     await mongoose.disconnect();

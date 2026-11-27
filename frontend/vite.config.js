@@ -16,4 +16,19 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    outDir: 'dist',
+    sourcemap: false,
+    chunkSizeWarningLimit: 600,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
+          'motion-ui': ['framer-motion', 'lucide-react'],
+          'qr-scanner': ['html5-qrcode'],
+          'map-vendor': ['leaflet', 'react-leaflet'],
+        },
+      },
+    },
+  },
 });

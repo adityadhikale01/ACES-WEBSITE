@@ -22,8 +22,8 @@ export const authMiddleware = async (req, res, next) => {
     );
 
     const user = await User.findById(decoded.id || decoded.userId).select('-passwordHash');
-    if (!user || !user.isActive) {
-      return next(new AppError('User session expired or user deactivated.', 401));
+    if (!user || !user.isActive || !['SUPER_ADMIN', 'ADMIN'].includes(user.role)) {
+      return next(new AppError('Admin session expired or account deactivated.', 401));
     }
 
     req.user = user;
@@ -53,7 +53,7 @@ export const optionalAuth = async (req, res, next) => {
       process.env.ACCESS_TOKEN_SECRET || 'aces_super_secret_access_jwt_key_2026_kbtcoe'
     );
     const user = await User.findById(decoded.id || decoded.userId).select('-passwordHash');
-    if (user && user.isActive) {
+    if (user && user.isActive && ['SUPER_ADMIN', 'ADMIN'].includes(user.role)) {
       req.user = user;
       req.userId = user._id.toString();
       req.userRole = user.role;
@@ -76,14 +76,18 @@ export const requireRoles = (...allowedRoles) => {
   };
 };
 
-// Specialized RBAC guards
-export const requireSuperAdmin = [authMiddleware, requireRoles('SUPER_ADMIN', 'ADMIN')];
-export const requireEventAdmin = [authMiddleware, requireRoles('SUPER_ADMIN', 'ADMIN', 'PRESIDENT')];
-export const requireTeamAdmin = [authMiddleware, requireRoles('SUPER_ADMIN', 'ADMIN', 'PRESIDENT')];
-export const requireActivityAdmin = [authMiddleware, requireRoles('SUPER_ADMIN', 'ADMIN', 'FACULTY')];
-export const requireMembershipAdmin = [authMiddleware, requireRoles('SUPER_ADMIN', 'ADMIN', 'PRESIDENT')];
-export const requireContactAdmin = [authMiddleware, requireRoles('SUPER_ADMIN', 'ADMIN', 'PRESIDENT')];
-export const requireContentAdmin = [authMiddleware, requireRoles('SUPER_ADMIN', 'ADMIN', 'PRESIDENT')];
-export const requireAdmin = [authMiddleware, requireRoles('SUPER_ADMIN', 'ADMIN', 'FACULTY', 'PRESIDENT')];
+// Strictly 2-Role Access Architecture:
+// SUPER_ADMIN: Complete website access (Website Contents, Team Hierarchy, Events, Past Events, Gallery, Admins)
+// ADMIN: Events-related operations desk access (Live Events, Past Events, Event Gallery)
+export const requireSuperAdmin = [authMiddleware, requireRoles('SUPER_ADMIN')];
+export const requireAdmin = [authMiddleware, requireRoles('SUPER_ADMIN', 'ADMIN')];
+export const requireEventAdmin = [authMiddleware, requireRoles('SUPER_ADMIN', 'ADMIN')];
+
+// Website management modules reserved strictly for SUPER_ADMIN
+export const requireTeamAdmin = requireSuperAdmin;
+export const requireContentAdmin = requireSuperAdmin;
+export const requireActivityAdmin = requireSuperAdmin;
+export const requireMembershipAdmin = requireSuperAdmin;
+export const requireContactAdmin = requireSuperAdmin;
 
 export default authMiddleware;

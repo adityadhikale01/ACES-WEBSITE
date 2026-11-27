@@ -6,7 +6,8 @@ import {
   MapPin,
   Search,
   ArrowUpRight,
-  Sparkles
+  Sparkles,
+  AlertCircle
 } from "lucide-react";
 import { api } from "../../services/api.js";
 const categories = [
@@ -21,6 +22,7 @@ const categories = [
 export const EventsPage = () => {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [timeFilter, setTimeFilter] = useState("UPCOMING");
@@ -28,15 +30,17 @@ export const EventsPage = () => {
     const fetchEvents = async () => {
       try {
         setLoading(true);
+        setFetchError("");
         const res = await api.events.getAll({
+          status: "ALL",
           category: selectedCategory !== "ALL" ? selectedCategory : void 0,
           search: searchQuery || void 0
         });
         if (res.success && res.events) {
-          setEvents(res.events);
+          setEvents(res.events.filter((e) => e.status !== "DRAFT"));
         }
       } catch (err) {
-        console.error("Error fetching events:", err);
+        setFetchError(err.message || "Unable to load events right now.");
       } finally {
         setLoading(false);
       }
@@ -47,8 +51,9 @@ export const EventsPage = () => {
   const now = /* @__PURE__ */ new Date();
   const filteredEvents = events.filter((e) => {
     const eventDate = new Date(e.startDate);
-    if (timeFilter === "UPCOMING") return eventDate >= now || isNaN(eventDate.getTime());
-    if (timeFilter === "PAST") return eventDate < now;
+    const isConcluded = eventDate < now || e.status === "COMPLETED" || e.status === "CLOSED";
+    if (timeFilter === "UPCOMING") return !isConcluded || isNaN(eventDate.getTime());
+    if (timeFilter === "PAST") return isConcluded;
     return true;
   });
   return <div className="pt-28 pb-20 min-h-screen">
@@ -132,6 +137,12 @@ export const EventsPage = () => {
     /* Events Grid */
   }
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        {fetchError && (
+          <div className="mb-6 p-4 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-200 text-xs flex items-center gap-2.5">
+            <AlertCircle size={16} className="shrink-0 text-rose-400" />
+            <span>{fetchError}</span>
+          </div>
+        )}
         {loading ? <div className="grid grid-cols-1 md:grid-cols-3 gap-8 py-12">
             {[1, 2, 3].map((n) => <div key={n} className="glass-card rounded-2xl h-80 animate-pulse bg-white/5 border border-white/5" />)}
           </div> : filteredEvents.length === 0 ? <div className="text-center py-20 bg-navy-850/40 rounded-3xl border border-white/5 p-8 max-w-xl mx-auto">
@@ -166,6 +177,9 @@ export const EventsPage = () => {
                       <img
       src={event.posterUrl || "/assets/aces-team.jpg"}
       alt={event.title}
+      onError={(e) => {
+        e.currentTarget.src = "/assets/aces-team.jpg";
+      }}
       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
     />
                       <div className="absolute inset-0 bg-gradient-to-t from-navy-950 via-transparent to-transparent" />

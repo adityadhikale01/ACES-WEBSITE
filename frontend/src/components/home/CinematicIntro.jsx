@@ -1,11 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { Sparkles, ArrowRight } from 'lucide-react';
+import { api } from '../../services/api.js';
 
 export const CinematicIntro = ({ onComplete }) => {
   const canvasRef = useRef(null);
   const [progress, setProgress] = useState(0);
   const [isDismissing, setIsDismissing] = useState(false);
+  const [logoUrl, setLogoUrl] = useState('/assets/aces-logo.jpeg');
+
+  useEffect(() => {
+    api.content.get('branding').then((res) => {
+      if (res.success && res.data?.logoUrl) {
+        setLogoUrl(res.data.logoUrl);
+      }
+    }).catch(() => {});
+  }, []);
 
   useEffect(() => {
     // Check prefers-reduced-motion
@@ -175,7 +185,7 @@ export const CinematicIntro = ({ onComplete }) => {
           {/* Official ACES Logo */}
           <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-2xl overflow-hidden bg-navy-900 border-2 border-electric-cyan/60 shadow-[0_0_40px_rgba(56,189,248,0.35)] flex items-center justify-center relative p-1.5 backdrop-blur-md">
             <img
-              src="/assets/aces-logo.jpeg"
+              src={logoUrl}
               alt="ACES KBTCOE Official Logo"
               className="w-full h-full object-cover rounded-xl"
             />

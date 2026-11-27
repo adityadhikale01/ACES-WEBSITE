@@ -4,6 +4,7 @@ import PaymentProof from '../payments/paymentModel.js';
 import { saveUploadedFile } from '../../utils/fileStorage.js';
 import { AppError } from '../../utils/AppError.js';
 import { sendFreeEventRegistrationEmail } from '../../utils/emailService.js';
+import { uploadAuditFileToGmailDrive } from '../../utils/googleDriveService.js';
 
 export const registerForEvent = async (req, res, next) => {
   const body = req.validatedBody || req.body || {};
@@ -39,6 +40,12 @@ export const registerForEvent = async (req, res, next) => {
 
   if (event.status !== 'PUBLISHED') {
     return next(new AppError('Registrations are currently closed for this event', 400));
+  }
+  if (event.registrationDeadline && new Date(event.registrationDeadline) < new Date()) {
+    return next(new AppError('The registration deadline for this event has passed.', 400));
+  }
+  if (event.capacity && event.capacity > 0 && (event.registeredCount || 0) >= event.capacity) {
+    return next(new AppError('Registration seats are full for this event.', 400));
   }
 
   // Determine user information
@@ -103,6 +110,10 @@ export const registerForEvent = async (req, res, next) => {
 
   // Process payment screenshot upload if present with Event custom code and registration ticket ID
   let screenshotUrl = '';
+  const hasBuffer = Boolean(req.file?.buffer && req.file.buffer.length <= 12 * 1024 * 1024);
+  const storedReceiptBuffer = hasBuffer ? req.file.buffer : null;
+  const storedReceiptMime = req.file?.mimetype || 'image/png';
+
   if (req.file) {
     try {
       const customFilename = `${eventCode}_${ticketId}_receipt`;
@@ -112,12 +123,38 @@ export const registerForEvent = async (req, res, next) => {
     }
   }
 
+  let driveMeta = {};
+  if (isPaid && req.file?.buffer) {
+    const ext = storedReceiptMime.includes('webp')
+      ? 'webp'
+      : storedReceiptMime.includes('jpeg') || storedReceiptMime.includes('jpg')
+      ? 'jpg'
+      : 'png';
+    const safeStudent = regName.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24);
+    const driveRes = await uploadAuditFileToGmailDrive({
+      buffer: req.file.buffer,
+      fileName: `${ticketId}_${safeStudent}_${utr || 'RECEIPT'}.${ext}`,
+      mimeType: storedReceiptMime,
+      eventFolderName: `ACES_${eventCode}_Audit`,
+    }).catch(() => null);
+
+    if (driveRes?.uploaded) {
+      driveMeta = {
+        driveFileId: driveRes.fileId,
+        driveUrl: driveRes.viewUrl,
+        driveFolderUrl: driveRes.folderUrl || '',
+        driveAccountEmail: driveRes.gmailAccount || '',
+        driveSyncedAt: new Date(),
+      };
+    }
+  }
+
   // Initial registration status
   let initialStatus = 'REGISTERED';
   let initialPaymentStatus = 'FREE';
 
   if (isPaid) {
-    if (screenshotUrl || utr) {
+    if (screenshotUrl || storedReceiptBuffer || utr) {
       initialStatus = 'WAITLISTED';
       initialPaymentStatus = 'PROOF_SUBMITTED';
     } else {
@@ -143,6 +180,7 @@ export const registerForEvent = async (req, res, next) => {
     groupName: groupName || (isGroupRegistration ? `${regName}'s Team` : ''),
     groupMembers: parsedGroupMembers,
     paymentScreenshotUrl: screenshotUrl,
+    paymentDriveUrl: driveMeta.driveUrl || '',
     utrReference: utr,
     status: initialStatus,
     paymentStatus: initialPaymentStatus,
@@ -151,19 +189,33 @@ export const registerForEvent = async (req, res, next) => {
     notes,
   });
 
-  // If paid proof submitted, also create a PaymentProof entry so admin verification queue catches it
-  if (isPaid && (screenshotUrl || utr)) {
+  // If paid proof submitted, also create a PaymentProof entry retaining receipt binary + Google Drive audit copy
+  if (isPaid && (screenshotUrl || storedReceiptBuffer || utr)) {
     try {
-      await PaymentProof.create({
+      const proofDoc = await PaymentProof.create({
         registrationId: registration._id,
         eventId,
         userId: userId || undefined,
         amountInPaise: fee,
+        expectedAmount: fee,
         utrNumber: utr || `UTR-REF-${ticketId}`,
+        utrReference: utr || `UTR-REF-${ticketId}`,
         payerUpiId: payerUpiId || '',
+        receiptData: storedReceiptBuffer,
+        receiptMimeType: storedReceiptMime,
         receiptUrl: screenshotUrl || '',
         verificationStatus: 'PENDING',
+        status: 'PENDING',
+        ...driveMeta,
       });
+      if (driveMeta.driveFolderUrl && !event.auditDriveFolderUrl) {
+        await Event.findByIdAndUpdate(eventId, { auditDriveFolderUrl: driveMeta.driveFolderUrl });
+      }
+      if (proofDoc) {
+        await Registration.findByIdAndUpdate(registration._id, {
+          paymentSubmissionId: proofDoc._id,
+        });
+      }
     } catch (err) {
       console.warn('PaymentProof log creation warning:', err.message);
     }
@@ -225,8 +277,18 @@ export const cancelRegistration = async (req, res, next) => {
     return next(new AppError('Registration not found', 404));
   }
 
-  if (registration.userId.toString() !== req.userId && !['SUPER_ADMIN', 'ADMIN', 'PRESIDENT'].includes(req.user.role)) {
+  if (registration.userId?.toString() !== req.userId && !['SUPER_ADMIN', 'ADMIN'].includes(req.user?.role)) {
     return next(new AppError('Unauthorized', 403));
+  }
+
+  const event = await Event.findById(registration.eventId);
+  if (event && ['CLOSED', 'COMPLETED'].includes(event.status)) {
+    return next(
+      new AppError(
+        `Registration actions are locked because this event status is ${event.status}.`,
+        400
+      )
+    );
   }
 
   registration.status = 'CANCELLED';
@@ -273,7 +335,22 @@ export const getEventAttendees = async (req, res) => {
 
 export const updateAttendance = async (req, res, next) => {
   const { id } = req.params;
-  const { status, attended } = req.body;
+  const { status, attended } = req.validatedBody || req.body;
+
+  const existingReg = await Registration.findById(id).populate('eventId');
+  if (!existingReg) {
+    return next(new AppError('Registration not found', 404));
+  }
+
+  const linkedEvent = existingReg.eventId;
+  if (linkedEvent && ['CLOSED', 'COMPLETED'].includes(linkedEvent.status)) {
+    return next(
+      new AppError(
+        `Attendance actions are locked because this event status is ${linkedEvent.status}.`,
+        400
+      )
+    );
+  }
 
   const newStatus = status || (attended ? 'ATTENDED' : 'REGISTERED');
   const isAttended = newStatus === 'ATTENDED';
@@ -289,10 +366,6 @@ export const updateAttendance = async (req, res, next) => {
     { new: true }
   );
 
-  if (!registration) {
-    return next(new AppError('Registration not found', 404));
-  }
-
   res.status(200).json({
     success: true,
     message: 'Attendance updated successfully',
@@ -301,7 +374,7 @@ export const updateAttendance = async (req, res, next) => {
 };
 
 export const scanAttendanceCheckIn = async (req, res, next) => {
-  const { ticketId, qrData, eventId, prn, email } = req.body;
+  const { ticketId, qrData, eventId, prn, email } = req.validatedBody || req.body;
   let rawCode = (qrData || ticketId || prn || email || '').trim();
 
   if (!rawCode) {
@@ -371,7 +444,17 @@ export const scanAttendanceCheckIn = async (req, res, next) => {
   }
 
   const eventTitle = registration.eventId?.title || 'ACES Event';
+  const eventStatus = registration.eventId?.status;
   const attendeeName = registration.fullName || registration.name || 'Participant';
+
+  if (['CLOSED', 'COMPLETED'].includes(eventStatus)) {
+    return res.status(400).json({
+      success: false,
+      message: `Attendance scanning is locked because "${eventTitle}" is ${eventStatus}.`,
+      registration,
+      eventTitle,
+    });
+  }
 
   // Check if attendee was already checked in
   if (registration.attended) {

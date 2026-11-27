@@ -232,6 +232,14 @@ const eventSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
     },
+    auditDriveFolderUrl: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    lastAuditSyncedAt: {
+      type: Date,
+    },
   },
   {
     timestamps: true,

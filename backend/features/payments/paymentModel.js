@@ -24,9 +24,17 @@ const paymentProofSchema = new mongoose.Schema(
       type: Number,
       required: true,
     },
+    expectedAmount: {
+      type: Number,
+    },
     utrNumber: {
       type: String,
       required: true,
+      trim: true,
+      uppercase: true,
+    },
+    utrReference: {
+      type: String,
       trim: true,
       uppercase: true,
     },
@@ -50,15 +58,52 @@ const paymentProofSchema = new mongoose.Schema(
       default: 'PENDING',
       index: true,
     },
+    status: {
+      type: String,
+      enum: ['PENDING', 'PROOF_SUBMITTED', 'VERIFIED', 'REJECTED'],
+      default: 'PENDING',
+    },
     verifiedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
     },
+    adminDecisionBy: {
+      type: String,
+      trim: true,
+    },
     verifiedAt: {
       type: Date,
     },
+    adminNotes: {
+      type: String,
+      trim: true,
+    },
     rejectionReason: {
       type: String,
+      trim: true,
+    },
+    driveFileId: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    driveUrl: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    driveFolderUrl: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    driveAccountEmail: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    driveSyncedAt: {
+      type: Date,
     },
   },
   {

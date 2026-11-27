@@ -1,15 +1,19 @@
 import Event from './eventModel.js';
+import Registration from '../registrations/registrationModel.js';
+import PaymentProof from '../payments/paymentModel.js';
+import { Album } from '../gallery/galleryModel.js';
 import { AppError } from '../../utils/AppError.js';
 import { saveUploadedFile } from '../../utils/fileStorage.js';
 
 const slugify = (text) => {
-  return text
+  return (text || '')
     .toString()
     .toLowerCase()
     .trim()
     .replace(/\s+/g, '-')
     .replace(/[^\w-]+/g, '')
-    .replace(/--+/g, '-');
+    .replace(/--+/g, '-')
+    .replace(/^-+|-+$/g, '');
 };
 
 export const uploadEventPoster = async (req, res, next) => {
@@ -18,19 +22,15 @@ export const uploadEventPoster = async (req, res, next) => {
     return next(new AppError('No poster file uploaded. Please attach an image file.', 400));
   }
 
-  try {
-    const customName = `poster_${Date.now()}`;
-    const posterUrl = await saveUploadedFile(file, 'posters', customName);
+  const customName = `poster_${Date.now()}`;
+  const posterUrl = await saveUploadedFile(file, 'posters', customName);
 
-    res.status(200).json({
-      success: true,
-      message: 'Event poster uploaded successfully',
-      posterUrl,
-      url: posterUrl,
-    });
-  } catch (err) {
-    next(err);
-  }
+  res.status(200).json({
+    success: true,
+    message: 'Event poster uploaded successfully',
+    posterUrl,
+    url: posterUrl,
+  });
 };
 
 export const uploadPaymentQr = async (req, res, next) => {
@@ -39,19 +39,15 @@ export const uploadPaymentQr = async (req, res, next) => {
     return next(new AppError('No payment QR image uploaded. Please attach an image file.', 400));
   }
 
-  try {
-    const customName = `payment_qr_${Date.now()}`;
-    const paymentQrUrl = await saveUploadedFile(file, 'payments', customName);
+  const customName = `payment_qr_${Date.now()}`;
+  const paymentQrUrl = await saveUploadedFile(file, 'payments', customName);
 
-    res.status(200).json({
-      success: true,
-      message: 'Payment UPI QR code uploaded successfully',
-      paymentQrUrl,
-      url: paymentQrUrl,
-    });
-  } catch (err) {
-    next(err);
-  }
+  res.status(200).json({
+    success: true,
+    message: 'Payment UPI QR code uploaded successfully',
+    paymentQrUrl,
+    url: paymentQrUrl,
+  });
 };
 
 export const getAllEvents = async (req, res) => {
@@ -99,19 +95,34 @@ export const getEventBySlug = async (req, res, next) => {
   });
 };
 
-export const createEvent = async (req, res, next) => {
-  const eventData = req.validatedBody || req.body;
-  let slug = eventData.slug || slugify(eventData.title);
+export const createEvent = async (req, res) => {
+  const eventData = { ...(req.validatedBody || req.body) };
+  delete eventData.feeInRupees;
+  delete eventData.feeAmount;
 
-  // Auto-suffix if duplicate slug exists so admin is never blocked with a 409
-  const existing = await Event.findOne({ slug });
-  if (existing) {
-    slug = `${slug}-${Date.now().toString().slice(-4)}`;
+  let baseSlug = eventData.slug ? slugify(eventData.slug) : slugify(eventData.title);
+  if (!baseSlug) {
+    baseSlug = `aces-event-${Date.now().toString().slice(-4)}`;
   }
 
-  const fee = eventData.fee !== undefined ? eventData.fee : eventData.feeAmountInPaise || 0;
+  let slug = baseSlug;
+  const existing = await Event.findOne({ slug });
+  if (existing) {
+    slug = `${baseSlug}-${Date.now().toString().slice(-4)}`;
+  }
 
-  // Safe date parsing
+  const rawBody = req.validatedBody || req.body;
+  const fee =
+    rawBody.fee > 0
+      ? Number(rawBody.fee)
+      : rawBody.feeAmountInPaise > 0
+      ? Number(rawBody.feeAmountInPaise)
+      : rawBody.feeAmount > 0
+      ? Number(rawBody.feeAmount)
+      : rawBody.feeInRupees > 0
+      ? Math.round(Number(rawBody.feeInRupees) * 100)
+      : 0;
+
   let startDate = new Date();
   if (eventData.startDate) {
     const parsed = new Date(eventData.startDate);
@@ -121,40 +132,51 @@ export const createEvent = async (req, res, next) => {
     if (!isNaN(parsed.getTime())) startDate = parsed;
   }
 
-  let registrationDeadline = null;
-  if (eventData.registrationDeadline) {
-    const parsed = new Date(eventData.registrationDeadline);
-    if (!isNaN(parsed.getTime())) registrationDeadline = parsed;
-  }
+  const registrationDeadline =
+    eventData.registrationDeadline && !isNaN(new Date(eventData.registrationDeadline).getTime())
+      ? new Date(eventData.registrationDeadline)
+      : null;
 
-  let endDate = null;
-  if (eventData.endDate) {
-    const parsed = new Date(eventData.endDate);
-    if (!isNaN(parsed.getTime())) endDate = parsed;
-  }
+  const endDate =
+    eventData.endDate && !isNaN(new Date(eventData.endDate).getTime())
+      ? new Date(eventData.endDate)
+      : null;
 
-  const eventCode = (eventData.eventCode || slug).toUpperCase().replace(/[^A-Z0-9_-]/g, '-').slice(0, 16);
+  const paymentDeadline =
+    eventData.paymentDeadline && !isNaN(new Date(eventData.paymentDeadline).getTime())
+      ? new Date(eventData.paymentDeadline)
+      : null;
+
+  const rawCode = eventData.eventCode || slug;
+  const eventCode =
+    rawCode.toUpperCase().replace(/[^A-Z0-9_-]/g, '-').slice(0, 16) || 'ACES-EVT';
   const paymentQrUrl = eventData.paymentQrUrl || eventData.upiQrCodeUrl || '';
-  const upiQrCodeUrl = paymentQrUrl;
   const paymentUpiId = eventData.paymentUpiId || eventData.upiId || 'aces.kbtcoe@upi';
-  const upiId = paymentUpiId;
+  const normalizedCapacity =
+    eventData.capacity === '' || eventData.capacity === undefined ? null : eventData.capacity;
+  const normalizedMaxCap =
+    eventData.maxCapacity === '' || eventData.maxCapacity === undefined
+      ? normalizedCapacity
+      : eventData.maxCapacity;
 
   const newEvent = await Event.create({
     ...eventData,
     slug,
     eventCode,
+    posterUrl: eventData.posterUrl || '/assets/aces-team.jpg',
     paymentQrUrl,
-    upiQrCodeUrl,
+    upiQrCodeUrl: paymentQrUrl,
     paymentUpiId,
-    upiId,
-    fee,
-    feeAmountInPaise: fee,
+    upiId: paymentUpiId,
+    fee: eventData.isPaid ? fee : 0,
+    feeAmountInPaise: eventData.isPaid ? fee : 0,
     startDate,
     eventDate: startDate,
     registrationDeadline,
     endDate,
-    capacity: eventData.capacity !== undefined ? eventData.capacity : eventData.maxCapacity,
-    maxCapacity: eventData.maxCapacity !== undefined ? eventData.maxCapacity : eventData.capacity,
+    paymentDeadline,
+    capacity: normalizedCapacity,
+    maxCapacity: normalizedMaxCap,
     createdBy: req.userId,
   });
 
@@ -167,28 +189,60 @@ export const createEvent = async (req, res, next) => {
 
 export const updateEvent = async (req, res, next) => {
   const { id } = req.params;
-  const eventData = req.validatedBody || req.body;
+  const rawBody = req.validatedBody || req.body;
+  const eventData = { ...rawBody };
+  delete eventData.feeInRupees;
+  delete eventData.feeAmount;
 
   const event = await Event.findById(id);
   if (!event) {
     return next(new AppError('Event not found', 404));
   }
 
-  if (eventData.title && eventData.title !== event.title && !eventData.slug) {
-    eventData.slug = slugify(eventData.title);
+  if (eventData.slug === '' || eventData.slug === null) {
+    delete eventData.slug;
   }
 
-  if (eventData.fee !== undefined) eventData.feeAmountInPaise = eventData.fee;
-  if (eventData.feeAmountInPaise !== undefined) eventData.fee = eventData.feeAmountInPaise;
+  if (eventData.title && eventData.title !== event.title && !eventData.slug) {
+    const candidateSlug = slugify(eventData.title);
+    if (candidateSlug) {
+      const collision = await Event.findOne({ slug: candidateSlug, _id: { $ne: id } });
+      eventData.slug = collision
+        ? `${candidateSlug}-${Date.now().toString().slice(-4)}`
+        : candidateSlug;
+    }
+  }
+
+  if (eventData.isPaid === false) {
+    eventData.fee = 0;
+    eventData.feeAmountInPaise = 0;
+  } else {
+    const resolvedFee =
+      rawBody.fee !== undefined
+        ? rawBody.fee
+        : rawBody.feeAmountInPaise !== undefined
+        ? rawBody.feeAmountInPaise
+        : rawBody.feeAmount !== undefined
+        ? rawBody.feeAmount
+        : rawBody.feeInRupees !== undefined
+        ? Math.round(Number(rawBody.feeInRupees) * 100)
+        : undefined;
+    if (resolvedFee !== undefined) {
+      eventData.fee = resolvedFee;
+      eventData.feeAmountInPaise = resolvedFee;
+    }
+  }
 
   if (eventData.paymentQrUrl !== undefined) {
     eventData.upiQrCodeUrl = eventData.paymentQrUrl;
-  }
-  if (eventData.upiQrCodeUrl !== undefined && !eventData.paymentQrUrl) {
+  } else if (eventData.upiQrCodeUrl !== undefined) {
     eventData.paymentQrUrl = eventData.upiQrCodeUrl;
   }
+
   if (eventData.paymentUpiId !== undefined) {
     eventData.upiId = eventData.paymentUpiId;
+  } else if (eventData.upiId !== undefined) {
+    eventData.paymentUpiId = eventData.upiId;
   }
 
   if (eventData.startDate) {
@@ -197,20 +251,47 @@ export const updateEvent = async (req, res, next) => {
       eventData.startDate = parsed;
       eventData.eventDate = parsed;
     }
+  } else if (eventData.startDate === '' || eventData.startDate === null) {
+    delete eventData.startDate;
+    delete eventData.eventDate;
   }
-  if (eventData.registrationDeadline) {
+
+  if (eventData.registrationDeadline === '' || eventData.registrationDeadline === null) {
+    eventData.registrationDeadline = null;
+  } else if (eventData.registrationDeadline) {
     const parsed = new Date(eventData.registrationDeadline);
     if (!isNaN(parsed.getTime())) eventData.registrationDeadline = parsed;
   }
-  if (eventData.endDate) {
+
+  if (eventData.endDate === '' || eventData.endDate === null) {
+    eventData.endDate = null;
+  } else if (eventData.endDate) {
     const parsed = new Date(eventData.endDate);
     if (!isNaN(parsed.getTime())) eventData.endDate = parsed;
+  }
+
+  if (eventData.capacity === '') eventData.capacity = null;
+  if (eventData.maxCapacity === '') eventData.maxCapacity = null;
+
+  if (eventData.posterUrl === '') {
+    eventData.posterUrl = '/assets/aces-team.jpg';
   }
 
   const updated = await Event.findByIdAndUpdate(id, eventData, {
     new: true,
     runValidators: true,
   });
+
+  // Auto-trigger non-blocking audit archive sync when event transitions to CLOSED / COMPLETED
+  if (
+    updated &&
+    ['CLOSED', 'COMPLETED'].includes(updated.status) &&
+    !['CLOSED', 'COMPLETED'].includes(event.status)
+  ) {
+    import('../payments/paymentController.js')
+      .then((m) => m.syncEventAuditToDriveInternal?.(updated._id.toString()))
+      .catch(() => {});
+  }
 
   res.status(200).json({
     success: true,
@@ -226,8 +307,14 @@ export const deleteEvent = async (req, res, next) => {
     return next(new AppError('Event not found', 404));
   }
 
+  await Promise.all([
+    Registration.deleteMany({ eventId: id }),
+    PaymentProof.deleteMany({ eventId: id }),
+    Album.updateMany({ eventId: id }, { $unset: { eventId: '' } }),
+  ]);
+
   res.status(200).json({
     success: true,
-    message: 'Event deleted successfully',
+    message: 'Event and associated registrations deleted successfully',
   });
 };

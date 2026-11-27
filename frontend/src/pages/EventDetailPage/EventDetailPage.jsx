@@ -26,6 +26,8 @@ import {
 import { FaWhatsapp } from 'react-icons/fa';
 import { api } from '../../services/api.js';
 import { useAuth } from '../../auth/authContext.jsx';
+import { validateUploadFile, ALLOWED_IMAGE_ACCEPT } from '../../utils/fileValidation.js';
+import { isValidEmail, isValidPhone } from '../../utils/formValidation.js';
 
 export const EventDetailPage = () => {
   const { slug } = useParams();
@@ -113,9 +115,10 @@ export const EventDetailPage = () => {
   const handleAddGroupMember = () => {
     const max = event?.maxGroupSize || 4;
     if (groupMembers.length + 1 >= max) {
-      alert(`Maximum group size for this event is ${max} members.`);
+      setStepError(`Maximum group size for this event is ${max} members.`);
       return;
     }
+    setStepError(null);
     setGroupMembers([...groupMembers, { name: '', email: '', phone: '', prn: '' }]);
   };
 
@@ -131,32 +134,58 @@ export const EventDetailPage = () => {
 
   const handleScreenshotChange = (e) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setScreenshotFile(file);
-      const url = URL.createObjectURL(file);
-      setScreenshotPreview(url);
+    if (!file) return;
+
+    const check = validateUploadFile(file, {
+      maxSizeMB: 25,
+      allowedExtensions: ['jpg', 'jpeg', 'png', 'webp'],
+      label: 'Payment screenshot',
+    });
+
+    if (!check.valid) {
+      setStepError(check.error);
+      setScreenshotFile(null);
+      setScreenshotPreview(null);
+      e.target.value = '';
+      return;
     }
+
+    setStepError(null);
+    setScreenshotFile(file);
+    const url = URL.createObjectURL(file);
+    setScreenshotPreview(url);
   };
 
   // Step 1 validation -> proceed to Step 2
   const handleProceedToStep2 = (e) => {
     e.preventDefault();
     setStepError(null);
-    if (!nameInput.trim()) {
-      setStepError('Participant name is required.');
+    if (!nameInput.trim() || nameInput.trim().length < 2) {
+      setStepError('Please enter participant full name (at least 2 characters).');
       return;
     }
-    if (!emailInput.trim()) {
-      setStepError('Email address is required.');
+    if (!isValidEmail(emailInput)) {
+      setStepError('Please enter a valid email address to receive your QR entry pass.');
       return;
     }
-    if (!phoneInput.trim()) {
-      setStepError('WhatsApp contact phone number is required.');
+    if (!isValidPhone(phoneInput)) {
+      setStepError('Please enter a valid 10-digit WhatsApp contact phone number.');
       return;
     }
     if (isGroupReg && !groupNameInput.trim()) {
       setStepError('Group / Team name is required for group events.');
       return;
+    }
+    for (let i = 0; i < groupMembers.length; i++) {
+      const m = groupMembers[i];
+      if (m.email && !isValidEmail(m.email)) {
+        setStepError(`Co-participant #${i + 2} has an invalid email address.`);
+        return;
+      }
+      if (m.phone && !isValidPhone(m.phone)) {
+        setStepError(`Co-participant #${i + 2} phone number must have 10 digits.`);
+        return;
+      }
     }
     setRegStep(2);
   };
@@ -169,6 +198,10 @@ export const EventDetailPage = () => {
 
     if (event.isPaid && !utrInput.trim() && !screenshotFile) {
       setStepError('Please enter your UPI UTR reference number or attach your payment screenshot.');
+      return;
+    }
+    if (event.isPaid && utrInput.trim() && utrInput.trim().length < 4) {
+      setStepError('UPI UTR / Transaction Reference must be at least 4 characters.');
       return;
     }
 
@@ -451,13 +484,15 @@ export const EventDetailPage = () => {
                     className={`w-full py-3.5 rounded-xl font-bold text-xs transition-all shadow-lg ${
                       canRegister
                         ? 'bg-gradient-to-r from-electric-blue to-electric-indigo text-white hover:shadow-electric-blue/40 hover:-translate-y-0.5'
-                        : 'bg-white/5 text-slate-500 cursor-not-allowed border border-white/5'
+                        : 'bg-white/5 text-slate-400 cursor-not-allowed border border-white/10'
                     }`}
                   >
                     {canRegister
                       ? event.isPaid
                         ? `Register for Event (${feeDisplay})`
                         : 'Register for Free'
+                      : ['CLOSED', 'COMPLETED'].includes(event.status)
+                      ? 'Event Closed • Registration Locked'
                       : 'Registration Unavailable'}
                   </button>
                 )}
@@ -851,10 +886,12 @@ export const EventDetailPage = () => {
                             <label className="cursor-pointer space-y-2 block">
                               <UploadCloud size={24} className="text-slate-400 mx-auto" />
                               <div className="text-xs text-slate-300 font-medium">Click to upload payment screenshot</div>
-                              <span className="text-[10px] text-slate-500 block">PNG, JPG, WEBP up to 25MB</span>
+                              <span className="text-[10px] text-amber-300 font-semibold block">
+                                Allowed formats: JPG, JPEG, PNG, WEBP • Max size: 25 MB
+                              </span>
                               <input
                                 type="file"
-                                accept="image/*"
+                                accept={ALLOWED_IMAGE_ACCEPT}
                                 onChange={handleScreenshotChange}
                                 className="hidden"
                               />
