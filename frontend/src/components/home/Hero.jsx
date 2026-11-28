@@ -123,7 +123,7 @@ export const Hero = () => {
   const leadWords = taglineWords.join(' ');
 
   return (
-    <section className="relative lg:min-h-[88vh] flex items-center justify-center pt-22 pb-10 sm:pt-28 sm:pb-16 overflow-hidden">
+    <section className="relative lg:min-h-[88vh] flex items-center justify-center pt-24 pb-10 sm:pt-28 sm:pb-16 overflow-hidden">
       {/* Background Canvas */}
       <canvas
         ref={canvasRef}

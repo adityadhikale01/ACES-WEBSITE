@@ -305,7 +305,7 @@ export const EventDetailPage = () => {
   const upiId = event.paymentUpiId || event.upiId || 'aces.kbtcoe@upi';
 
   return (
-    <div className="pt-20 sm:pt-28 pb-12 sm:pb-20 min-h-screen">
+    <div className="pt-24 sm:pt-28 pb-12 sm:pb-20 min-h-screen">
       {/* Back Link */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-4 sm:mb-6">
         <Link

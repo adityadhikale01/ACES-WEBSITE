@@ -363,7 +363,7 @@ export const AdminDashboard = () => {
   ).length;
 
   return (
-    <div className="pt-20 sm:pt-28 pb-14 sm:pb-20 min-h-screen bg-[#060b16]">
+    <div className="pt-24 sm:pt-28 pb-14 sm:pb-20 min-h-screen bg-[#060b16]">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
         {/* Clean Header */}
         <div className="glass-card p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4">
