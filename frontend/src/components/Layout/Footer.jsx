@@ -37,9 +37,9 @@ export function Footer() {
   }, []);
 
   return (
-    <footer className="border-t border-slate-800/80 bg-navy-950/80 backdrop-blur-md pt-16 pb-12 text-slate-400">
+    <footer className="border-t border-slate-800/80 bg-navy-950/80 backdrop-blur-md pt-10 pb-8 sm:pt-16 sm:pb-12 text-slate-400">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10 pb-12 border-b border-slate-800/60">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6 sm:gap-10 pb-8 sm:pb-12 border-b border-slate-800/60">
           {/* Brand Info */}
           <div className="lg:col-span-2 space-y-4">
             <div className="flex items-center gap-3">

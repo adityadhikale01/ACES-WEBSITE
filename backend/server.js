@@ -21,7 +21,6 @@ import registrationRoutes from './features/registrations/registrationRoutes.js';
 import paymentRoutes from './features/payments/paymentRoutes.js';
 import teamRoutes from './features/team/teamRoutes.js';
 import galleryRoutes from './features/gallery/galleryRoutes.js';
-import activityRoutes from './features/activities/activityRoutes.js';
 import contactRoutes from './features/contact/contactRoutes.js';
 import contentRoutes from './features/content/contentRoutes.js';
 import adminRoutes from './features/admin/adminRoutes.js';
@@ -71,8 +70,13 @@ app.use(cookieParser());
 app.use(express.json({ limit: '20mb' }));
 app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 
+morgan.format(
+  'production',
+  ':remote-addr - :method :url :status :res[content-length] - :response-time ms [:date[iso]]'
+);
+
 if (process.env.NODE_ENV !== 'test') {
-  app.use(morgan(isProduction ? 'combined' : 'dev'));
+  app.use(morgan(isProduction ? 'production' : 'dev'));
 }
 
 // Static folders for local media fallback
@@ -137,7 +141,6 @@ app.use('/api/v1/registrations', publicSubmitLimiter, registrationRoutes);
 app.use('/api/v1/payments', paymentRoutes);
 app.use('/api/v1/team', teamRoutes);
 app.use('/api/v1/gallery', galleryRoutes);
-app.use('/api/v1/activities', activityRoutes);
 app.use('/api/v1/contact', publicSubmitLimiter, contactRoutes);
 app.use('/api/v1/content', contentRoutes);
 app.use('/api/v1/admin', adminRoutes);
@@ -182,6 +185,9 @@ export const startServer = async () => {
     checkProductionSecurityWarnings();
     const server = app.listen(PORT, () => {
       console.log(`[ACES Server] Running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
+      if (process.env.NODE_ENV !== 'test') {
+        console.log(`[ACES Server] Morgan HTTP request logging active (${isProduction ? 'production' : 'dev'} format)`);
+      }
     });
 
     const shutdown = async (signal) => {

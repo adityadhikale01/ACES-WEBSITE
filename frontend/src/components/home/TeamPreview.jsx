@@ -56,14 +56,14 @@ export const TeamPreview = () => {
         ];
 
   return (
-    <section className="py-24 bg-navy-900/90 relative border-t border-slate-800/80">
+    <section className="py-12 sm:py-20 bg-navy-900/90 relative border-t border-slate-800/80">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col md:flex-row md:items-end justify-between mb-16 gap-6">
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 text-electric-cyan text-xs font-bold uppercase tracking-widest">
+        <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 sm:mb-14 gap-4 sm:gap-6">
+          <div className="space-y-2 sm:space-y-3">
+            <div className="flex items-center gap-2 text-electric-cyan text-[11px] sm:text-xs font-bold uppercase tracking-widest">
               <span>03 • THE PEOPLE BEHIND ACES</span>
             </div>
-            <h2 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
+            <h2 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold text-white tracking-tight">
               Committee <span className="text-gradient">Leadership {academicYear}</span>
             </h2>
           </div>
@@ -76,14 +76,14 @@ export const TeamPreview = () => {
           </Link>
         </div>
 
-        {/* Group Photo + Staff Coordinator & President Only */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center mb-16">
+        {/* Group Photo (Desktop only — already featured in Hero on mobile) + Staff Coordinator & President */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-center mb-6 sm:mb-12">
           <motion.div
             initial={{ opacity: 0, scale: 0.96 }}
             whileInView={{ opacity: 1, scale: 1 }}
             viewport={{ once: true }}
             transition={{ duration: 0.6 }}
-            className="lg:col-span-7 rounded-3xl overflow-hidden border border-white/10 bg-navy-850/80 p-3 shadow-2xl"
+            className="hidden lg:block lg:col-span-7 rounded-3xl overflow-hidden border border-white/10 bg-navy-850/80 p-3 shadow-2xl"
           >
             <div className="relative rounded-2xl overflow-hidden aspect-[16/9] bg-navy-900 group">
               <img

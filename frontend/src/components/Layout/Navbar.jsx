@@ -73,20 +73,20 @@ export function Navbar() {
     <>
       <header
         className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
-          isScrolled ? 'py-3' : 'py-5'
+          isScrolled ? 'py-2 sm:py-3' : 'py-2.5 sm:py-4'
         }`}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
           <div
-            className={`flex items-center justify-between px-4 sm:px-6 h-16 rounded-2xl transition-all duration-300 border ${
+            className={`flex items-center justify-between px-3 sm:px-6 h-14 sm:h-16 rounded-xl sm:rounded-2xl transition-all duration-300 border ${
               isScrolled
                 ? 'bg-navy-900/90 backdrop-blur-xl border-slate-700/40 shadow-2xl shadow-black/50'
                 : 'bg-navy-850/60 backdrop-blur-md border-white/10'
             }`}
           >
             {/* Brand Logo & Title */}
-            <Link to="/" onClick={closeMobile} className="flex items-center gap-3 group">
-              <div className="w-10 h-10 rounded-xl overflow-hidden bg-white/5 border border-white/10 flex items-center justify-center p-0.5 group-hover:border-electric-cyan/50 transition-colors">
+            <Link to="/" onClick={closeMobile} className="flex items-center gap-2.5 sm:gap-3 group">
+              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl overflow-hidden bg-white/5 border border-white/10 flex items-center justify-center p-0.5 group-hover:border-electric-cyan/50 transition-colors">
                 <img
                   src={branding.logoUrl}
                   alt="ACES KBTCOE Logo"

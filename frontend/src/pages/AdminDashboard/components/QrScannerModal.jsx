@@ -252,7 +252,7 @@ export function QrScannerModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md overflow-y-auto">
-      <div className="relative w-full max-w-xl bg-navy-900 border border-white/20 rounded-3xl p-6 sm:p-7 space-y-5 my-8 shadow-2xl">
+      <div className="relative w-full max-w-xl bg-navy-900 border border-white/20 rounded-2xl sm:rounded-3xl p-4 sm:p-7 space-y-4 sm:space-y-5 my-4 sm:my-8 shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 pb-4">
           <div className="flex items-center gap-2.5">

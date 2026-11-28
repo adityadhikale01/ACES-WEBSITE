@@ -87,15 +87,15 @@ export const EventsPreview = () => {
   }, []);
 
   return (
-    <section className="py-24 bg-navy-950 relative border-t border-slate-800/80">
+    <section className="py-12 sm:py-20 bg-navy-950 relative border-t border-slate-800/80">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between mb-16 gap-6">
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 text-electric-cyan text-xs font-bold uppercase tracking-widest">
+        <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 sm:mb-14 gap-4 sm:gap-6">
+          <div className="space-y-2 sm:space-y-3">
+            <div className="flex items-center gap-2 text-electric-cyan text-[11px] sm:text-xs font-bold uppercase tracking-widest">
               <span>02 • CALENDAR 2026-27</span>
             </div>
-            <h2 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
+            <h2 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold text-white tracking-tight">
               Upcoming <span className="text-gradient">Departmental Events</span>
             </h2>
           </div>
@@ -109,7 +109,7 @@ export const EventsPreview = () => {
         </div>
 
         {/* Events Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5 sm:gap-8">
           {events.map((event, index) => {
             const dateVal = event.startDate || event.eventDate;
             const dateObj = new Date(dateVal);

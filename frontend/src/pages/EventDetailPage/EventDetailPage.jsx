@@ -305,9 +305,9 @@ export const EventDetailPage = () => {
   const upiId = event.paymentUpiId || event.upiId || 'aces.kbtcoe@upi';
 
   return (
-    <div className="pt-28 pb-20 min-h-screen">
+    <div className="pt-20 sm:pt-28 pb-12 sm:pb-20 min-h-screen">
       {/* Back Link */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-6">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-4 sm:mb-6">
         <Link
           to="/events"
           className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition-colors"
@@ -323,7 +323,7 @@ export const EventDetailPage = () => {
           {/* Left Column: Event Details */}
           <div className="lg:col-span-8 space-y-8">
             {/* Poster Card (A4 & Landscape Adaptive with Ambient Backdrop) */}
-            <div className="relative rounded-3xl overflow-hidden border border-white/10 bg-navy-950 group min-h-[320px] max-h-[620px] flex items-center justify-center">
+            <div className="relative rounded-2xl sm:rounded-3xl overflow-hidden border border-white/10 bg-navy-950 group min-h-[240px] sm:min-h-[320px] max-h-[540px] sm:max-h-[620px] flex items-center justify-center">
               {/* Ambient Glow / Backdrop */}
               <img
                 src={event.posterUrl || '/assets/aces-team.jpg'}
@@ -373,18 +373,18 @@ export const EventDetailPage = () => {
             </div>
 
             {/* Title & Description */}
-            <div className="space-y-4">
-              <h1 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight leading-tight">
+            <div className="space-y-3 sm:space-y-4">
+              <h1 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold text-white tracking-tight leading-tight">
                 {event.title}
               </h1>
-              {event.subtitle && <p className="text-lg text-electric-cyan font-medium">{event.subtitle}</p>}
-              <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-line font-normal">
+              {event.subtitle && <p className="text-sm sm:text-lg text-electric-cyan font-medium">{event.subtitle}</p>}
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed whitespace-pre-line font-normal">
                 {event.description}
               </p>
             </div>
 
             {/* WhatsApp Community Banner */}
-            <div className="p-6 rounded-3xl bg-gradient-to-r from-emerald-950/40 via-navy-900 to-navy-850 border border-emerald-500/30 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl bg-gradient-to-r from-emerald-950/40 via-navy-900 to-navy-850 border border-emerald-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="flex items-center gap-4">
                 <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 flex-shrink-0">
                   <FaWhatsapp size={24} />

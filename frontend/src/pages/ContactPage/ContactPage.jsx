@@ -85,25 +85,25 @@ export const ContactPage = () => {
   };
 
   return (
-    <div className="pt-28 pb-20 min-h-screen">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="max-w-3xl space-y-4 mb-12">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs text-electric-cyan font-semibold">
+    <div className="pt-20 sm:pt-28 pb-12 sm:pb-20 min-h-screen">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-12">
+        <div className="max-w-3xl space-y-3 sm:space-y-4 mb-8 sm:mb-12">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] sm:text-xs text-electric-cyan font-semibold">
             <MessageSquare size={13} />
             <span>GET IN TOUCH WITH ACES</span>
           </div>
-          <h1 className="text-4xl sm:text-6xl font-extrabold text-white tracking-tight leading-tight">
+          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-white tracking-tight leading-tight">
             Connect & <span className="text-gradient">Collaborate</span>
           </h1>
-          <p className="text-base text-slate-300 leading-relaxed font-normal">
-            Have questions about upcoming workshops, event partnerships, club sponsorship, or departmental activities? Reach out directly using our verified campus coordinates below.
+          <p className="text-xs sm:text-base text-slate-300 leading-relaxed font-normal">
+            Questions about upcoming workshops, sponsorships, or departmental activities? Send us a direct message or use the verified campus contacts below.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-10 lg:gap-12">
           {/* Left Column: Superadmin-Managed Contact Details */}
-          <div className="lg:col-span-5 space-y-6">
-            <div className="glass-card p-6 rounded-3xl border border-white/10 space-y-6">
+          <div className="lg:col-span-5 space-y-4 sm:space-y-6">
+            <div className="glass-card p-5 sm:p-6 rounded-2xl sm:rounded-3xl border border-white/10 space-y-5 sm:space-y-6">
               <h3 className="text-base font-bold text-white border-b border-white/5 pb-3">
                 Official Club Coordinates
               </h3>
@@ -146,7 +146,7 @@ export const ContactPage = () => {
               </div>
             </div>
 
-            <div className="p-6 rounded-3xl bg-navy-850 border border-white/10 space-y-3">
+            <div className="p-5 sm:p-6 rounded-2xl sm:rounded-3xl bg-navy-850 border border-white/10 space-y-2.5 sm:space-y-3">
               <h4 className="text-white font-bold text-sm flex items-center gap-2">
                 <Clock size={14} className="text-electric-cyan" />
                 <span>Working Hours</span>
@@ -157,7 +157,7 @@ export const ContactPage = () => {
 
           {/* Right Column: Contact Form */}
           <div className="lg:col-span-7">
-            <div className="glass-card p-8 rounded-3xl border border-white/10">
+            <div className="glass-card p-5 sm:p-8 rounded-2xl sm:rounded-3xl border border-white/10">
               <h3 className="text-xl font-bold text-white mb-2">Send Us a Direct Message</h3>
               <p className="text-xs text-slate-400 mb-6">
                 Every visitor message is logged and emailed directly to the ACES President for review.

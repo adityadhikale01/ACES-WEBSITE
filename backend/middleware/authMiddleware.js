@@ -86,8 +86,6 @@ export const requireEventAdmin = [authMiddleware, requireRoles('SUPER_ADMIN', 'A
 // Website management modules reserved strictly for SUPER_ADMIN
 export const requireTeamAdmin = requireSuperAdmin;
 export const requireContentAdmin = requireSuperAdmin;
-export const requireActivityAdmin = requireSuperAdmin;
-export const requireMembershipAdmin = requireSuperAdmin;
 export const requireContactAdmin = requireSuperAdmin;
 
 export default authMiddleware;

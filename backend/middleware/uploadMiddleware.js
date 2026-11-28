@@ -1,45 +1,17 @@
 import multer from 'multer';
-import path from 'path';
-import fs from 'fs';
-import { cloudinary, isCloudinaryConfigured } from '../config/cloudinary.js';
-import { CloudinaryStorage } from 'multer-storage-cloudinary';
 import { AppError } from '../utils/AppError.js';
 
-const localUploadsDir = path.resolve(process.cwd(), 'uploads/public/media');
-if (!fs.existsSync(localUploadsDir)) {
-  fs.mkdirSync(localUploadsDir, { recursive: true });
-}
-
-const localDiskStorage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, localUploadsDir);
-  },
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    cb(null, `${file.fieldname}-${uniqueSuffix}${ext}`);
-  },
-});
-
-const cloudinaryStorage = isCloudinaryConfigured
-  ? new CloudinaryStorage({
-      cloudinary,
-      params: {
-        folder: 'aces_kbtcoe/media',
-        allowed_formats: ['jpg', 'jpeg', 'png', 'webp', 'mp4'],
-      },
-    })
-  : null;
-
-// Multi-media uploader for Gallery
+// Multi-media uploader for Gallery (processed by saveUploadedFile via buffer -> Cloudinary or local storage)
 export const uploadMedia = multer({
-  storage: cloudinaryStorage || localDiskStorage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 50 * 1024 * 1024 }, // 50MB limit
   fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/')) {
+    const isMediaMime = file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/');
+    const isMediaExt = /\.(jpg|jpeg|png|webp|gif|svg|avif|mp4|webm|mov)$/i.test(file.originalname || '');
+    if (isMediaMime || isMediaExt) {
       cb(null, true);
     } else {
-      cb(new AppError('Only image and video files are supported', 400), false);
+      cb(new AppError('Only valid image (JPG, PNG, WEBP, GIF, AVIF) and video (MP4, WEBM) files are supported', 400), false);
     }
   },
 });

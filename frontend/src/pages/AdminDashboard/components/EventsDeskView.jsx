@@ -300,18 +300,18 @@ export function EventsDeskView({
         )}
 
         {/* Desk Header Banner */}
-        <div className="glass-card p-6 rounded-3xl border border-white/15 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="flex items-start gap-4">
+        <div className="glass-card p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-white/15 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6">
+          <div className="flex items-start gap-3 sm:gap-4 min-w-0">
             <img
               src={ev.posterUrl || "/assets/aces-team.jpg"}
               alt={ev.title}
               onError={(e) => {
                 e.currentTarget.src = "/assets/aces-team.jpg";
               }}
-              className="w-20 h-24 rounded-2xl object-cover border border-white/15 shrink-0 bg-navy-950"
+              className="w-16 h-20 sm:w-20 sm:h-24 rounded-xl sm:rounded-2xl object-cover border border-white/15 shrink-0 bg-navy-950"
             />
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <span
                   className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                     ev.status === "PUBLISHED"
@@ -333,8 +333,8 @@ export function EventsDeskView({
                 </span>
               </div>
 
-              <h2 className="text-xl sm:text-2xl font-extrabold text-white">{ev.title}</h2>
-              <p className="text-xs text-slate-400 flex flex-wrap items-center gap-3">
+              <h2 className="text-lg sm:text-2xl font-extrabold text-white leading-tight">{ev.title}</h2>
+              <p className="text-[11px] sm:text-xs text-slate-400 flex flex-wrap items-center gap-2 sm:gap-3">
                 <span className="inline-flex items-center gap-1">
                   <Calendar size={12} className="text-electric-cyan" />
                   {new Date(ev.startDate || ev.eventDate).toLocaleString()}
@@ -435,13 +435,13 @@ export function EventsDeskView({
           </div>
         </div>
 
-        {/* Desk Sub-Tabs */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-3">
+        {/* Desk Sub-Tabs (Scrollable on Mobile) */}
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto flex-nowrap sm:flex-wrap scrollbar-none border-b border-white/10 pb-3">
           {mode === "past" && (
             <button
               type="button"
               onClick={() => setDeskSubTab("details")}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+              className={`px-3 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 ${
                 deskSubTab === "details"
                   ? "bg-electric-blue text-white shadow"
                   : "bg-white/5 text-slate-400 hover:text-white"
@@ -455,7 +455,7 @@ export function EventsDeskView({
           <button
             type="button"
             onClick={() => setDeskSubTab("attendees")}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+            className={`px-3 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 ${
               deskSubTab === "attendees"
                 ? "bg-electric-blue text-white shadow"
                 : "bg-white/5 text-slate-400 hover:text-white"
@@ -463,7 +463,7 @@ export function EventsDeskView({
           >
             <Users size={14} />
             <span>
-              {mode === "past" ? "2. Registration Details" : "Registrations & Attendance"} ({attendees.length})
+              {mode === "past" ? "2. Registrations" : "Registrations & Attendance"} ({attendees.length})
             </span>
           </button>
 
@@ -471,7 +471,7 @@ export function EventsDeskView({
             <button
               type="button"
               onClick={() => setDeskSubTab("payments")}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+              className={`px-3 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 ${
                 deskSubTab === "payments"
                   ? "bg-amber-500 text-black shadow"
                   : "bg-white/5 text-slate-400 hover:text-white"
@@ -493,7 +493,7 @@ export function EventsDeskView({
             <button
               type="button"
               onClick={() => setDeskSubTab("details")}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+              className={`px-3 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 ${
                 deskSubTab === "details"
                   ? "bg-electric-blue text-white shadow"
                   : "bg-white/5 text-slate-400 hover:text-white"
@@ -677,89 +677,167 @@ export function EventsDeskView({
                 No participants match your current filter.
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-2xl border border-white/10 bg-navy-950/60">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-white/5 text-[10px] uppercase tracking-wider text-slate-400">
-                    <tr>
-                      <th className="p-3.5">Ticket ID</th>
-                      <th className="p-3.5">Participant</th>
-                      <th className="p-3.5">Academic Info</th>
-                      <th className="p-3.5">Payment</th>
-                      <th className="p-3.5">Attendance</th>
-                      <th className="p-3.5 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/5">
-                    {filteredAttendees.map((reg) => (
-                      <tr key={reg._id} className="hover:bg-white/5 transition-colors">
-                        <td className="p-3.5 font-mono font-bold text-cyan-300">{reg.ticketId}</td>
-                        <td className="p-3.5">
-                          <div className="font-bold text-white">{reg.fullName || reg.name}</div>
-                          <div className="text-[11px] text-slate-400">
+              <>
+                {/* Mobile Card List */}
+                <div className="md:hidden space-y-2.5">
+                  {filteredAttendees.map((reg) => (
+                    <div key={reg._id} className="p-3.5 rounded-2xl border border-white/10 bg-navy-950/70 space-y-2.5 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-mono font-bold text-cyan-300 text-[11px] block">{reg.ticketId}</span>
+                          <div className="font-bold text-white truncate">{reg.fullName || reg.name}</div>
+                          <div className="text-[11px] text-slate-400 truncate">
                             {reg.email} {reg.phone ? `• ${reg.phone}` : ""}
                           </div>
-                          {reg.isGroupRegistration && reg.groupMembers?.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => setViewingTeamModal(reg)}
-                              className="mt-1 px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px] font-semibold"
-                            >
-                              Team: {reg.groupName || "Group"} ({reg.groupMembers.length + 1})
-                            </button>
-                          )}
-                        </td>
-                        <td className="p-3.5 text-slate-300">
-                          <div>{reg.academicYear || "—"} • {reg.department || "Comp"}</div>
-                          {reg.prn && <div className="text-[10px] font-mono text-slate-400">PRN: {reg.prn}</div>}
-                        </td>
-                        <td className="p-3.5">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                              reg.paymentStatus === "VERIFIED" || reg.paymentStatus === "FREE"
-                                ? "bg-emerald-500/20 text-emerald-300"
-                                : reg.paymentStatus === "REJECTED"
-                                ? "bg-rose-500/20 text-rose-300"
-                                : "bg-amber-500/20 text-amber-300"
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase flex-shrink-0 ${
+                            reg.paymentStatus === "VERIFIED" || reg.paymentStatus === "FREE"
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : reg.paymentStatus === "REJECTED"
+                              ? "bg-rose-500/20 text-rose-300"
+                              : "bg-amber-500/20 text-amber-300"
+                          }`}
+                        >
+                          {reg.paymentStatus || "FREE"}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/5">
+                        <div className="text-[11px] text-slate-400">
+                          <span>{reg.academicYear || "—"} • {reg.department || "Comp"}</span>
+                          {reg.prn && <span className="ml-1.5 font-mono text-slate-500">({reg.prn})</span>}
+                        </div>
+
+                        {reg.isGroupRegistration && reg.groupMembers?.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setViewingTeamModal(reg)}
+                            className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px] font-semibold"
+                          >
+                            Team: {reg.groupName || "Group"} ({reg.groupMembers.length + 1})
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        {reg.attended ? (
+                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold text-[10px]">
+                            ✓ PRESENT
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-slate-400 font-semibold text-[10px]">
+                            Absent / Pending
+                          </span>
+                        )}
+
+                        {isClosedLocked ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 text-slate-500 text-[10px] font-semibold">
+                            <Lock size={10} /> Locked
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleAttendance(reg._id, reg.attended, isClosedLocked)}
+                            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
+                              reg.attended
+                                ? "bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
+                                : "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
                             }`}
                           >
-                            {reg.paymentStatus || "FREE"}
-                          </span>
-                        </td>
-                        <td className="p-3.5">
-                          {reg.attended ? (
-                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold text-[10px]">
-                              ✓ PRESENT
-                            </span>
-                          ) : (
-                            <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-slate-400 font-semibold text-[10px]">
-                              Absent / Pending
-                            </span>
-                          )}
-                        </td>
-                        <td className="p-3.5 text-right">
-                          {isClosedLocked ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 text-slate-500 text-[10px] font-semibold">
-                              <Lock size={10} /> Locked
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleToggleAttendance(reg._id, reg.attended, isClosedLocked)}
-                              className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors ${
-                                reg.attended
-                                  ? "bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
-                                  : "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
+                            {reg.attended ? "Mark Absent" : "Check In"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop Table */}
+                <div className="hidden md:block overflow-x-auto rounded-2xl border border-white/10 bg-navy-950/60">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-white/5 text-[10px] uppercase tracking-wider text-slate-400">
+                      <tr>
+                        <th className="p-3.5">Ticket ID</th>
+                        <th className="p-3.5">Participant</th>
+                        <th className="p-3.5">Academic Info</th>
+                        <th className="p-3.5">Payment</th>
+                        <th className="p-3.5">Attendance</th>
+                        <th className="p-3.5 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5">
+                      {filteredAttendees.map((reg) => (
+                        <tr key={reg._id} className="hover:bg-white/5 transition-colors">
+                          <td className="p-3.5 font-mono font-bold text-cyan-300">{reg.ticketId}</td>
+                          <td className="p-3.5">
+                            <div className="font-bold text-white">{reg.fullName || reg.name}</div>
+                            <div className="text-[11px] text-slate-400">
+                              {reg.email} {reg.phone ? `• ${reg.phone}` : ""}
+                            </div>
+                            {reg.isGroupRegistration && reg.groupMembers?.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setViewingTeamModal(reg)}
+                                className="mt-1 px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px] font-semibold"
+                              >
+                                Team: {reg.groupName || "Group"} ({reg.groupMembers.length + 1})
+                              </button>
+                            )}
+                          </td>
+                          <td className="p-3.5 text-slate-300">
+                            <div>{reg.academicYear || "—"} • {reg.department || "Comp"}</div>
+                            {reg.prn && <div className="text-[10px] font-mono text-slate-400">PRN: {reg.prn}</div>}
+                          </td>
+                          <td className="p-3.5">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                reg.paymentStatus === "VERIFIED" || reg.paymentStatus === "FREE"
+                                  ? "bg-emerald-500/20 text-emerald-300"
+                                  : reg.paymentStatus === "REJECTED"
+                                  ? "bg-rose-500/20 text-rose-300"
+                                  : "bg-amber-500/20 text-amber-300"
                               }`}
                             >
-                              {reg.attended ? "Mark Absent" : "Check In"}
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                              {reg.paymentStatus || "FREE"}
+                            </span>
+                          </td>
+                          <td className="p-3.5">
+                            {reg.attended ? (
+                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold text-[10px]">
+                                ✓ PRESENT
+                              </span>
+                            ) : (
+                              <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-slate-400 font-semibold text-[10px]">
+                                Absent / Pending
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3.5 text-right">
+                            {isClosedLocked ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 text-slate-500 text-[10px] font-semibold">
+                                <Lock size={10} /> Locked
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleAttendance(reg._id, reg.attended, isClosedLocked)}
+                                className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                                  reg.attended
+                                    ? "bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
+                                    : "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
+                                }`}
+                              >
+                                {reg.attended ? "Mark Absent" : "Check In"}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         )}
@@ -879,52 +957,82 @@ export function EventsDeskView({
                   No verified successful payments recorded for this event.
                 </p>
               ) : (
-                <div className="overflow-x-auto rounded-2xl border border-white/10 bg-navy-950/60">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-white/5 text-[10px] uppercase tracking-wider text-slate-400">
-                      <tr>
-                        <th className="p-3">Ticket ID</th>
-                        <th className="p-3">Participant Details</th>
-                        <th className="p-3">UTR Reference</th>
-                        <th className="p-3">Amount Paid</th>
-                        <th className="p-3">Verified By & Timestamp</th>
-                        <th className="p-3 text-right">Receipt</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/5">
-                      {successfulPaymentRecords.map((rec) => (
-                        <tr key={rec.id} className="hover:bg-white/5">
-                          <td className="p-3 font-mono font-bold text-cyan-300">{rec.ticketId}</td>
-                          <td className="p-3">
-                            <div className="font-bold text-white">{rec.name}</div>
-                            <div className="text-[11px] text-slate-400">{rec.email}</div>
-                            <div className="text-[10px] text-slate-500">
-                              {rec.phone} {rec.prn && rec.prn !== "—" ? `• PRN: ${rec.prn}` : ""}
-                            </div>
-                          </td>
-                          <td className="p-3 font-mono text-emerald-300 font-bold">{rec.utr}</td>
-                          <td className="p-3 font-bold text-white">₹{rec.amountRupees}</td>
-                          <td className="p-3 text-[11px] text-slate-300">
-                            <div>{rec.verifiedBy}</div>
-                            <div className="text-[10px] text-slate-500">
-                              {rec.verifiedAt ? new Date(rec.verifiedAt).toLocaleString() : "—"}
-                            </div>
-                          </td>
-                          <td className="p-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => onInspectPayment(rec.rawPayment, true)}
-                              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-semibold inline-flex items-center gap-1"
-                            >
-                              <Eye size={12} />
-                              <span>View Proof</span>
-                            </button>
-                          </td>
+                <>
+                  {/* Mobile Verified Payments Cards */}
+                  <div className="md:hidden space-y-2.5">
+                    {successfulPaymentRecords.map((rec) => (
+                      <div key={rec.id} className="p-3.5 rounded-2xl border border-emerald-500/20 bg-navy-950/70 space-y-2 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-mono font-bold text-cyan-300 text-[11px] block">{rec.ticketId}</span>
+                            <div className="font-bold text-white truncate">{rec.name}</div>
+                            <div className="text-[11px] text-slate-400 truncate">{rec.email}</div>
+                          </div>
+                          <span className="font-bold text-emerald-400 text-sm flex-shrink-0">₹{rec.amountRupees}</span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[11px] pt-1.5 border-t border-white/5">
+                          <span className="font-mono text-emerald-300 truncate">UTR: {rec.utr}</span>
+                          <button
+                            type="button"
+                            onClick={() => onInspectPayment(rec.rawPayment, true)}
+                            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-semibold inline-flex items-center gap-1 flex-shrink-0"
+                          >
+                            <Eye size={12} />
+                            <span>Receipt</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table */}
+                  <div className="hidden md:block overflow-x-auto rounded-2xl border border-white/10 bg-navy-950/60">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-white/5 text-[10px] uppercase tracking-wider text-slate-400">
+                        <tr>
+                          <th className="p-3">Ticket ID</th>
+                          <th className="p-3">Participant Details</th>
+                          <th className="p-3">UTR Reference</th>
+                          <th className="p-3">Amount Paid</th>
+                          <th className="p-3">Verified By & Timestamp</th>
+                          <th className="p-3 text-right">Receipt</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-white/5">
+                        {successfulPaymentRecords.map((rec) => (
+                          <tr key={rec.id} className="hover:bg-white/5">
+                            <td className="p-3 font-mono font-bold text-cyan-300">{rec.ticketId}</td>
+                            <td className="p-3">
+                              <div className="font-bold text-white">{rec.name}</div>
+                              <div className="text-[11px] text-slate-400">{rec.email}</div>
+                              <div className="text-[10px] text-slate-500">
+                                {rec.phone} {rec.prn && rec.prn !== "—" ? `• PRN: ${rec.prn}` : ""}
+                              </div>
+                            </td>
+                            <td className="p-3 font-mono text-emerald-300 font-bold">{rec.utr}</td>
+                            <td className="p-3 font-bold text-white">₹{rec.amountRupees}</td>
+                            <td className="p-3 text-[11px] text-slate-300">
+                              <div>{rec.verifiedBy}</div>
+                              <div className="text-[10px] text-slate-500">
+                                {rec.verifiedAt ? new Date(rec.verifiedAt).toLocaleString() : "—"}
+                              </div>
+                            </td>
+                            <td className="p-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => onInspectPayment(rec.rawPayment, true)}
+                                className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-semibold inline-flex items-center gap-1"
+                              >
+                                <Eye size={12} />
+                                <span>View Proof</span>
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </div>
 
@@ -938,72 +1046,128 @@ export function EventsDeskView({
                   No payment submissions recorded for this event.
                 </div>
               ) : (
-                <div className="overflow-x-auto rounded-2xl border border-white/10 bg-navy-950/60">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-white/5 text-[10px] uppercase tracking-wider text-slate-400">
-                      <tr>
-                        <th className="p-3.5">Participant</th>
-                        <th className="p-3.5">UTR / Reference</th>
-                        <th className="p-3.5">Amount</th>
-                        <th className="p-3.5">Status</th>
-                        <th className="p-3.5">Submitted</th>
-                        <th className="p-3.5 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/5">
-                      {eventPayments.map((pay) => {
-                        const pStatus = pay.verificationStatus || pay.status;
-                        const pName =
-                          pay.registrationId?.fullName ||
-                          pay.registrationId?.name ||
-                          pay.userId?.fullName ||
-                          pay.userId?.name ||
-                          "Registrant";
-                        const pEmail = pay.registrationId?.email || pay.userId?.email || "";
-                        return (
-                          <tr key={pay._id} className="hover:bg-white/5 transition-colors">
-                            <td className="p-3.5">
-                              <div className="font-bold text-white">{pName}</div>
-                              <div className="text-[11px] text-slate-400">{pEmail}</div>
-                            </td>
-                            <td className="p-3.5 font-mono text-amber-300 font-bold">
-                              {pay.utrNumber || pay.utrReference || "—"}
-                            </td>
-                            <td className="p-3.5 font-bold text-white">
-                              ₹{((pay.amountInPaise || pay.expectedAmount || 0) / 100).toFixed(2)}
-                            </td>
-                            <td className="p-3.5">
-                              <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                  pStatus === "VERIFIED" || pStatus === "APPROVED"
-                                    ? "bg-emerald-500/20 text-emerald-300"
-                                    : pStatus === "REJECTED"
-                                    ? "bg-rose-500/20 text-rose-300"
-                                    : "bg-amber-500/20 text-amber-300"
-                                }`}
-                              >
-                                {pStatus}
+                <>
+                  {/* Mobile Payment Submissions Cards */}
+                  <div className="md:hidden space-y-2.5">
+                    {eventPayments.map((pay) => {
+                      const pStatus = pay.verificationStatus || pay.status;
+                      const pName =
+                        pay.registrationId?.fullName ||
+                        pay.registrationId?.name ||
+                        pay.userId?.fullName ||
+                        pay.userId?.name ||
+                        "Registrant";
+                      const pEmail = pay.registrationId?.email || pay.userId?.email || "";
+                      return (
+                        <div key={pay._id} className="p-3.5 rounded-2xl border border-white/10 bg-navy-950/70 space-y-2 text-xs">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-bold text-white truncate">{pName}</div>
+                              <div className="text-[11px] text-slate-400 truncate">{pEmail}</div>
+                            </div>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase flex-shrink-0 ${
+                                pStatus === "VERIFIED" || pStatus === "APPROVED"
+                                  ? "bg-emerald-500/20 text-emerald-300"
+                                  : pStatus === "REJECTED"
+                                  ? "bg-rose-500/20 text-rose-300"
+                                  : "bg-amber-500/20 text-amber-300"
+                              }`}
+                            >
+                              {pStatus}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[11px] pt-1.5 border-t border-white/5">
+                            <div>
+                              <span className="font-mono text-amber-300 font-bold">
+                                UTR: {pay.utrNumber || pay.utrReference || "—"}
                               </span>
-                            </td>
-                            <td className="p-3.5 text-slate-400">
-                              {new Date(pay.createdAt).toLocaleString()}
-                            </td>
-                            <td className="p-3.5 text-right">
-                              <button
-                                type="button"
-                                onClick={() => onInspectPayment(pay, isClosedLocked)}
-                                className="px-3 py-1.5 rounded-lg bg-electric-blue/20 border border-electric-blue/30 text-electric-cyan hover:bg-electric-blue hover:text-white font-bold text-[11px] inline-flex items-center gap-1 transition-colors"
-                              >
-                                <Eye size={12} />
-                                <span>{isClosedLocked ? "View Proof" : "Inspect / Verify"}</span>
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                              <span className="ml-2 font-bold text-white">
+                                ₹{((pay.amountInPaise || pay.expectedAmount || 0) / 100).toFixed(2)}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => onInspectPayment(pay, isClosedLocked)}
+                              className="px-2.5 py-1.5 rounded-lg bg-electric-blue/20 border border-electric-blue/30 text-electric-cyan font-bold text-[11px] inline-flex items-center gap-1 flex-shrink-0"
+                            >
+                              <Eye size={12} />
+                              <span>{isClosedLocked ? "View" : "Verify"}</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Desktop Table */}
+                  <div className="hidden md:block overflow-x-auto rounded-2xl border border-white/10 bg-navy-950/60">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-white/5 text-[10px] uppercase tracking-wider text-slate-400">
+                        <tr>
+                          <th className="p-3.5">Participant</th>
+                          <th className="p-3.5">UTR / Reference</th>
+                          <th className="p-3.5">Amount</th>
+                          <th className="p-3.5">Status</th>
+                          <th className="p-3.5">Submitted</th>
+                          <th className="p-3.5 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5">
+                        {eventPayments.map((pay) => {
+                          const pStatus = pay.verificationStatus || pay.status;
+                          const pName =
+                            pay.registrationId?.fullName ||
+                            pay.registrationId?.name ||
+                            pay.userId?.fullName ||
+                            pay.userId?.name ||
+                            "Registrant";
+                          const pEmail = pay.registrationId?.email || pay.userId?.email || "";
+                          return (
+                            <tr key={pay._id} className="hover:bg-white/5 transition-colors">
+                              <td className="p-3.5">
+                                <div className="font-bold text-white">{pName}</div>
+                                <div className="text-[11px] text-slate-400">{pEmail}</div>
+                              </td>
+                              <td className="p-3.5 font-mono text-amber-300 font-bold">
+                                {pay.utrNumber || pay.utrReference || "—"}
+                              </td>
+                              <td className="p-3.5 font-bold text-white">
+                                ₹{((pay.amountInPaise || pay.expectedAmount || 0) / 100).toFixed(2)}
+                              </td>
+                              <td className="p-3.5">
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                    pStatus === "VERIFIED" || pStatus === "APPROVED"
+                                      ? "bg-emerald-500/20 text-emerald-300"
+                                      : pStatus === "REJECTED"
+                                      ? "bg-rose-500/20 text-rose-300"
+                                      : "bg-amber-500/20 text-amber-300"
+                                  }`}
+                                >
+                                  {pStatus}
+                                </span>
+                              </td>
+                              <td className="p-3.5 text-slate-400">
+                                {new Date(pay.createdAt).toLocaleString()}
+                              </td>
+                              <td className="p-3.5 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => onInspectPayment(pay, isClosedLocked)}
+                                  className="px-3 py-1.5 rounded-lg bg-electric-blue/20 border border-electric-blue/30 text-electric-cyan hover:bg-electric-blue hover:text-white font-bold text-[11px] inline-flex items-center gap-1 transition-colors"
+                                >
+                                  <Eye size={12} />
+                                  <span>{isClosedLocked ? "View Proof" : "Inspect / Verify"}</span>
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </div>
           </div>

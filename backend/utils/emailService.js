@@ -38,7 +38,6 @@ export const getEmailConfig = async () => {
   let headerSubtitle = "Association of Computer Engineering Students • MVPS KBTCOE Nashik";
   let footerDisclaimer = "ACES KBTCOE • Department of Computer Engineering • MVPS's K.B.T. College of Engineering, Udoji Maratha Boarding Campus, Gangapur Road, Nashik - 422013";
   let eventNotes = 'Please bring your college ID card and reach the venue 15 minutes before the start time.';
-  let membershipNotes = 'Welcome to the official ACES Committee network. Please log in to complete your profile.';
 
   try {
     const SiteContent = (await import('../features/content/contentModel.js')).default;
@@ -55,7 +54,6 @@ export const getEmailConfig = async () => {
       if (d.headerSubtitle) headerSubtitle = d.headerSubtitle;
       if (d.footerDisclaimer) footerDisclaimer = d.footerDisclaimer;
       if (d.eventNotes) eventNotes = d.eventNotes;
-      if (d.membershipNotes) membershipNotes = d.membershipNotes;
     }
   } catch (err) {
     // If DB is not yet available, fallback to env
@@ -72,7 +70,6 @@ export const getEmailConfig = async () => {
     headerSubtitle,
     footerDisclaimer,
     eventNotes,
-    membershipNotes,
   };
 
   return dynamicEmailConfig;
@@ -155,127 +152,7 @@ export const sendEmail = async ({ to, subject, html, text, attachments, replyTo:
 };
 
 /**
- * 1. Membership Application Status Email
- */
-export const sendMembershipStatusEmail = async ({
-  to,
-  fullName,
-  status,
-  reviewerNotes = '',
-  credentials = null,
-  assignedPost = 'ACES Member',
-}) => {
-  const cfg = await getEmailConfig();
-  const isApproved = status === 'APPROVED' || status === 'ACCEPTED';
-  const subject = isApproved
-    ? '🎉 Congratulations! Your ACES KBTCOE Membership Application is Approved'
-    : 'Update on Your ACES KBTCOE Membership Application';
-
-  const clientUrl = process.env.CLIENT_URL || process.env.FRONTEND_URL || 'http://localhost:5173';
-  const loginUrl = `${clientUrl}/login`;
-  const profileUrl = `${clientUrl}/dashboard`;
-
-  const html = isApproved
-    ? `
-    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #0a0f1d; color: #f1f5f9; padding: 30px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);">
-      <div style="text-align: center; margin-bottom: 24px;">
-        <h1 style="color: #38bdf8; margin: 0; font-size: 24px;">${cfg.headerTitle || 'ACES KBTCOE'}</h1>
-        <p style="color: #94a3b8; margin: 4px 0 0 0; font-size: 13px;">${cfg.headerSubtitle || 'Association of Computer Engineering Students • MVPS KBTCOE Nashik'}</p>
-      </div>
-
-      <div style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 12px; padding: 18px; text-align: center; margin-bottom: 20px;">
-        <h2 style="color: #34d399; margin: 0 0 6px 0; font-size: 18px;">Application Status: Approved!</h2>
-        <p style="color: #e2e8f0; margin: 0; font-size: 14px;">Welcome to the official ACES Committee & Member Network.</p>
-      </div>
-
-      <p style="font-size: 14px; line-height: 1.6; color: #cbd5e1;">
-        Dear <strong>${fullName}</strong>,<br><br>
-        Congratulations! The ACES Superadmin and Faculty Advisory Committee have reviewed and approved your application. You have been appointed as:
-      </p>
-
-      <div style="background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 10px; padding: 14px; margin: 16px 0; text-align: center;">
-        <span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; font-weight: bold; letter-spacing: 1px; display: block;">Assigned Post / Designation</span>
-        <strong style="color: #38bdf8; font-size: 18px;">${assignedPost}</strong>
-      </div>
-
-      ${
-        credentials
-          ? `
-      <div style="background: #111827; border: 1px solid #1f2937; border-radius: 12px; padding: 16px; margin: 20px 0;">
-        <h3 style="color: #f8fafc; font-size: 14px; margin: 0 0 10px 0;">Your ACES Platform Login Credentials:</h3>
-        <p style="margin: 4px 0; font-size: 13px; color: #cbd5e1;"><strong>Email:</strong> ${credentials.email}</p>
-        <p style="margin: 4px 0; font-size: 13px; color: #cbd5e1;"><strong>Temporary Password:</strong> <code style="background: #1e293b; color: #38bdf8; padding: 2px 6px; border-radius: 4px; font-weight: bold;">${credentials.password}</code></p>
-        <p style="margin: 10px 0 0 0; font-size: 12px; color: #94a3b8;">${cfg.membershipNotes || 'Please login immediately and update your password, profile photo, phone number, LinkedIn, and GitHub links in your member dashboard.'}</p>
-      </div>
-      `
-          : ''
-      }
-
-      ${
-        reviewerNotes
-          ? `
-      <div style="border-left: 3px solid #38bdf8; padding-left: 12px; margin: 16px 0;">
-        <p style="color: #94a3b8; font-size: 11px; margin: 0 0 2px 0; text-transform: uppercase;">Reviewer Notes:</p>
-        <p style="color: #e2e8f0; font-size: 13px; margin: 0; font-style: italic;">"${reviewerNotes}"</p>
-      </div>
-      `
-          : ''
-      }
-
-      <div style="text-align: center; margin: 26px 0;">
-        <a href="${loginUrl}" style="background: #2563eb; color: #ffffff; padding: 12px 28px; border-radius: 10px; font-weight: bold; text-decoration: none; display: inline-block; font-size: 14px;">
-          Login to ACES Platform →
-        </a>
-      </div>
-
-      <p style="font-size: 12px; color: #64748b; text-align: center; margin-top: 24px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 16px;">
-        ${cfg.footerDisclaimer || "ACES KBTCOE • Department of Computer Engineering • MVPS's K.B.T. College of Engineering, Udoji Maratha Boarding Campus, Gangapur Road, Nashik"}
-      </p>
-    </div>
-    `
-    : `
-    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #0a0f1d; color: #f1f5f9; padding: 30px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);">
-      <div style="text-align: center; margin-bottom: 24px;">
-        <h1 style="color: #38bdf8; margin: 0; font-size: 24px;">${cfg.headerTitle || 'ACES KBTCOE'}</h1>
-        <p style="color: #94a3b8; margin: 4px 0 0 0; font-size: 13px;">${cfg.headerSubtitle || 'Association of Computer Engineering Students • MVPS KBTCOE Nashik'}</p>
-      </div>
-
-      <div style="background: rgba(244, 63, 94, 0.1); border: 1px solid rgba(244, 63, 94, 0.3); border-radius: 12px; padding: 18px; text-align: center; margin-bottom: 20px;">
-        <h2 style="color: #fb7185; margin: 0 0 6px 0; font-size: 18px;">Application Status: Not Selected</h2>
-        <p style="color: #e2e8f0; margin: 0; font-size: 14px;">Thank you for your interest in joining the ACES Committee.</p>
-      </div>
-
-      <p style="font-size: 14px; line-height: 1.6; color: #cbd5e1;">
-        Dear <strong>${fullName}</strong>,<br><br>
-        Thank you for submitting your application to the Association of Computer Engineering Students (ACES). After careful consideration, we regret to inform you that we are unable to offer you a committee appointment for the current cycle.
-      </p>
-
-      ${
-        reviewerNotes
-          ? `
-      <div style="background: #111827; border-left: 3px solid #fb7185; padding: 14px; margin: 18px 0; border-radius: 0 8px 8px 0;">
-        <p style="color: #94a3b8; font-size: 11px; margin: 0 0 4px 0; text-transform: uppercase;">Review Committee Feedback:</p>
-        <p style="color: #e2e8f0; font-size: 13px; margin: 0; font-style: italic;">"${reviewerNotes}"</p>
-      </div>
-      `
-          : ''
-      }
-
-      <p style="font-size: 13px; line-height: 1.6; color: #94a3b8;">
-        You are still warmly welcomed to participate as an active student attendee in all departmental events, hackathons, and technical workshops organized by ACES throughout the academic year.
-      </p>
-
-      <p style="font-size: 12px; color: #64748b; text-align: center; margin-top: 24px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 16px;">
-        ${cfg.footerDisclaimer || "ACES KBTCOE • Department of Computer Engineering • MVPS's K.B.T. College of Engineering, Nashik"}
-      </p>
-    </div>
-    `;
-
-  return sendEmail({ to, subject, html });
-};
-
-/**
- * 2. Payment Verified Email with Pass and WhatsApp Group Link
+ * 1. Payment Verified Email with Pass and WhatsApp Group Link
  */
 export const sendPaymentVerifiedEmail = async ({
   to,
@@ -562,49 +439,7 @@ export const sendPaymentRejectedEmail = async ({
 };
 
 /**
- * 5. Membership Application Email Verification OTP
- */
-export const sendOtpEmail = async ({ to, otp, purpose = 'membership_application' }) => {
-  const cfg = await getEmailConfig();
-  const subject = `🔐 ACES KBTCOE - Email Verification Code: ${otp}`;
-  const html = `
-  <div style="font-family: Arial, sans-serif; max-width: 550px; margin: 0 auto; background: #0a0f1d; color: #f1f5f9; padding: 30px; border-radius: 16px; border: 1px solid rgba(56, 189, 248, 0.3);">
-    <div style="text-align: center; margin-bottom: 24px;">
-      <h1 style="color: #38bdf8; margin: 0; font-size: 24px;">${cfg.headerTitle || 'ACES KBTCOE'}</h1>
-      <p style="color: #94a3b8; margin: 4px 0 0 0; font-size: 13px;">${cfg.headerSubtitle || 'Association of Computer Engineering Students • MVPS KBTCOE Nashik'}</p>
-    </div>
-
-    <div style="background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 12px; padding: 20px; text-align: center; margin-bottom: 24px;">
-      <h2 style="color: #38bdf8; margin: 0 0 8px 0; font-size: 18px;">Email Verification Code</h2>
-      <p style="color: #e2e8f0; margin: 0; font-size: 13px;">Use this 6-digit code to verify your email address for your ACES Membership application.</p>
-    </div>
-
-    <!-- OTP Code Display -->
-    <div style="background: #111827; border: 2px dashed #38bdf8; border-radius: 14px; padding: 24px; text-align: center; margin: 24px 0;">
-      <span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; font-weight: bold; letter-spacing: 2px; display: block;">One-Time Password (OTP)</span>
-      <strong style="color: #38bdf8; font-size: 36px; font-family: monospace; letter-spacing: 8px; display: block; margin: 10px 0;">${otp}</strong>
-      <span style="color: #f59e0b; font-size: 12px; font-weight: 600;">⏱️ Valid for 10 minutes</span>
-    </div>
-
-    <p style="font-size: 13px; line-height: 1.6; color: #cbd5e1; text-align: center;">
-      Please enter this code on the application page to complete your email verification. Do not share this code with anyone.
-    </p>
-
-    <div style="background: rgba(255,255,255,0.03); border-radius: 8px; padding: 12px; margin-top: 20px; font-size: 12px; color: #94a3b8; text-align: center;">
-      ℹ️ If you did not request this verification code, please ignore this email.
-    </div>
-
-    <p style="font-size: 12px; color: #64748b; text-align: center; margin-top: 24px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 16px;">
-      ${cfg.footerDisclaimer || "ACES KBTCOE • Department of Computer Engineering • MVPS's K.B.T. College of Engineering, Nashik"}
-    </p>
-  </div>
-  `;
-
-  return sendEmail({ to, subject, html });
-};
-
-/**
- * 6. Diagnostic Test Email
+ * Diagnostic Test Email
  */
 export const sendTestEmail = async ({ to, customSubject, customMessage }) => {
   const cfg = await getEmailConfig();

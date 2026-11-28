@@ -26,7 +26,6 @@ export default defineConfig({
           'react-vendor': ['react', 'react-dom', 'react-router-dom'],
           'motion-ui': ['framer-motion', 'lucide-react'],
           'qr-scanner': ['html5-qrcode'],
-          'map-vendor': ['leaflet', 'react-leaflet'],
         },
       },
     },

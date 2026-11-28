@@ -56,44 +56,44 @@ export const EventsPage = () => {
     if (timeFilter === "PAST") return isConcluded;
     return true;
   });
-  return <div className="pt-28 pb-20 min-h-screen">
+  return <div className="pt-20 sm:pt-28 pb-12 sm:pb-20 min-h-screen">
       {
     /* Header */
   }
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-slate-800/80">
-          <div className="space-y-3 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-electric-blue/15 border border-electric-blue/30 text-xs text-electric-cyan font-semibold">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-12">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 sm:gap-6 pb-6 sm:pb-8 border-b border-slate-800/80">
+          <div className="space-y-2.5 sm:space-y-3 max-w-2xl">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-electric-blue/15 border border-electric-blue/30 text-[11px] sm:text-xs text-electric-cyan font-semibold">
               <Sparkles size={13} />
               <span>DEPARTMENTAL ACTIVITY CALENDAR</span>
             </div>
-            <h1 className="text-4xl sm:text-6xl font-extrabold text-white tracking-tight">
+            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-white tracking-tight">
               ACES <span className="text-gradient">Events & Sessions</span>
             </h1>
-            <p className="text-sm text-slate-400 leading-relaxed">
-              Explore hands-on workshops, flagship competitions, hackathons, and learning sessions organized by ACES KBTCOE for the academic term.
+            <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+              Explore workshops, competitions, hackathons, and sessions organized by ACES KBTCOE.
             </p>
           </div>
 
           {
     /* Time filter toggle */
   }
-          <div className="flex items-center p-1 rounded-xl bg-navy-850 border border-white/10 text-xs font-semibold">
+          <div className="flex items-center p-1 rounded-xl bg-navy-850 border border-white/10 text-xs font-semibold self-start md:self-auto w-full sm:w-auto">
             <button
     onClick={() => setTimeFilter("UPCOMING")}
-    className={`px-4 py-2 rounded-lg transition-all ${timeFilter === "UPCOMING" ? "bg-electric-blue text-white shadow" : "text-slate-400 hover:text-white"}`}
+    className={`flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg transition-all ${timeFilter === "UPCOMING" ? "bg-electric-blue text-white shadow" : "text-slate-400 hover:text-white"}`}
   >
               Upcoming
             </button>
             <button
     onClick={() => setTimeFilter("PAST")}
-    className={`px-4 py-2 rounded-lg transition-all ${timeFilter === "PAST" ? "bg-electric-blue text-white shadow" : "text-slate-400 hover:text-white"}`}
+    className={`flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg transition-all ${timeFilter === "PAST" ? "bg-electric-blue text-white shadow" : "text-slate-400 hover:text-white"}`}
   >
               Past Sessions
             </button>
             <button
     onClick={() => setTimeFilter("ALL")}
-    className={`px-4 py-2 rounded-lg transition-all ${timeFilter === "ALL" ? "bg-electric-blue text-white shadow" : "text-slate-400 hover:text-white"}`}
+    className={`flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg transition-all ${timeFilter === "ALL" ? "bg-electric-blue text-white shadow" : "text-slate-400 hover:text-white"}`}
   >
               All
             </button>
@@ -103,7 +103,7 @@ export const EventsPage = () => {
         {
     /* Filter & Search Bar */
   }
-        <div className="mt-8 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="mt-5 sm:mt-8 flex flex-col md:flex-row items-center justify-between gap-3 sm:gap-4">
           {
     /* Category Tabs */
   }

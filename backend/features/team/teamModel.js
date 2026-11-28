@@ -16,10 +16,6 @@ const teamMemberSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
-    designationId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Designation',
-    },
     tier: {
       type: String,
       enum: ['FACULTY', 'PRESIDENT', 'VICE_PRESIDENT', 'EXECUTIVE', 'COMMITTEE'],

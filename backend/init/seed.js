@@ -7,7 +7,6 @@ import User from '../features/auth/userModel.js';
 import Event from '../features/events/eventModel.js';
 import TeamMember from '../features/team/teamModel.js';
 import { Album, MediaItem } from '../features/gallery/galleryModel.js';
-import Activity from '../features/activities/activityModel.js';
 import SiteContent from '../features/content/contentModel.js';
 
 export const seedDatabase = async () => {
@@ -465,48 +464,7 @@ export const seedDatabase = async () => {
     );
   }
 
-  // 6. Activities & Achievements
-  const activitiesData = [
-    {
-      title: 'Social Outreach at Kachurli Ashram Shala',
-      slug: 'kachurli-ashram-shala-visit',
-      type: 'ACTIVITY',
-      category: 'SOCIAL_INITIATIVE',
-      date: new Date('2026-09-12'),
-      description: 'ACES committee members organized a digital literacy workshop and stationery distribution drive for students at Kachurli Ashram Shala.',
-      imageUrl: '/assets/events/Kachurli_Ashram_Shala_Event.jpg',
-      impactSummary: 'Over 120 students benefited from digital literacy introduction.',
-      tags: ['Social Impact', 'Community Outreach'],
-    },
-    {
-      title: 'National Smart India Hackathon Finalists',
-      slug: 'sih-national-finalists-2026',
-      type: 'ACHIEVEMENT',
-      category: 'HACKATHON_WIN',
-      date: new Date('2026-08-20'),
-      description: 'Two teams mentored under ACES departmental circles secured finalist positions in the national finals of Smart India Hackathon.',
-      imageUrl: '/assets/aces-team.jpg',
-      impactSummary: 'Recognized at national level by Ministry of Education.',
-      tags: ['SIH', 'Hackathon Winner', 'National'],
-    },
-    {
-      title: 'Expert Session on Cloud Distributed Systems',
-      slug: 'expert-session-cloud-systems',
-      type: 'ACTIVITY',
-      category: 'EXPERT_TALK',
-      date: new Date('2026-07-15'),
-      description: 'Industry technical talk by Senior Staff Cloud Architect covering Kubernetes container orchestration and production microservices.',
-      imageUrl: '/assets/aces-team.jpg',
-      impactSummary: 'Over 180 Computer Engineering students attended.',
-      tags: ['Cloud', 'Kubernetes', 'Expert Talk'],
-    },
-  ];
-
-  for (const a of activitiesData) {
-    await Activity.findOneAndUpdate({ slug: a.slug }, a, { upsert: true });
-  }
-
-  // 7. Site Content CMS
+  // 6. Site Content CMS
   const siteContentKeys = ['about_info', 'club_stats', 'contact_details', 'payment_settings', 'branding'];
   for (const key of siteContentKeys) {
     let data = {};

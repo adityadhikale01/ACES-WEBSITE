@@ -145,20 +145,20 @@ export const GalleryPage = () => {
     activeLightboxItem?.mediaType === "VIDEO" || activeLightboxItem?.url?.endsWith(".mp4");
 
   return (
-    <div className="pt-28 pb-20 min-h-screen">
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+    <div className="pt-20 sm:pt-28 pb-12 sm:pb-20 min-h-screen">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-12">
         {/* Header */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-white/10">
-          <div className="space-y-3 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs text-electric-cyan font-semibold">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 sm:gap-6 pb-6 sm:pb-8 border-b border-white/10">
+          <div className="space-y-2.5 sm:space-y-3 max-w-2xl">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] sm:text-xs text-electric-cyan font-semibold">
               <Sparkles size={13} />
               <span>PAST EVENTS & MEDIA ARCHIVE</span>
             </div>
-            <h1 className="text-4xl sm:text-6xl font-extrabold text-white tracking-tight leading-tight">
+            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-white tracking-tight leading-tight">
               Past Events <span className="text-gradient">Gallery</span>
             </h1>
-            <p className="text-sm text-slate-300 leading-relaxed font-normal">
-              Memories, high-resolution photographs, video highlights, and Google Drive archives from completed workshops, competitions, and departmental milestones.
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed font-normal">
+              Memories, photographs, highlights, and Google Drive archives from completed departmental workshops and competitions.
             </p>
           </div>
 

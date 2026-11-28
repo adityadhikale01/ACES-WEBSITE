@@ -179,11 +179,6 @@ export const api = {
       request('/team/upload-photo', { method: 'POST', body: formData }),
   },
 
-  // Activities (Public display)
-  activities: {
-    getAll: (type) => request(`/activities${type ? `?type=${type}` : ''}`),
-  },
-
   // Gallery of Past Events (Albums, Photos & Google Drive Links)
   gallery: {
     getAlbums: (category) =>

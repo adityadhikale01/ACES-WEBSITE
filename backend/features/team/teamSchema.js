@@ -60,9 +60,3 @@ export const reorderMembersSchema = Joi.object({
     })
   ),
 }).or('orderedIds', 'orders');
-
-export const designationSchema = Joi.object({
-  title: Joi.string().trim().min(2).max(100).required(),
-  category: Joi.string().trim().allow('', null),
-  tierLevel: Joi.number().integer().min(0).default(1),
-});

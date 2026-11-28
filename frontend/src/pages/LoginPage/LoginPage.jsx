@@ -58,7 +58,7 @@ export const LoginPage = () => {
         animate={{ opacity: 1, y: 0 }}
         className="w-full max-w-md"
       >
-        <div className="glass-card p-8 rounded-3xl border border-white/10 shadow-2xl relative">
+        <div className="glass-card p-5 sm:p-8 rounded-2xl sm:rounded-3xl border border-white/10 shadow-2xl relative">
           <div className="text-center space-y-2 mb-8">
             <div className="w-12 h-12 rounded-2xl bg-electric-blue/15 border border-electric-blue/30 text-electric-cyan flex items-center justify-center mx-auto mb-3">
               <ShieldCheck size={24} />

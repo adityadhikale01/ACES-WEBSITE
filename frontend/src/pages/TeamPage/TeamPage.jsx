@@ -97,32 +97,32 @@ export const TeamPage = () => {
   const committee = team.committee.length > 0 ? team.committee : defaultCommitteeMembers;
 
   return (
-    <div className="pt-28 pb-24 min-h-screen">
+    <div className="pt-20 sm:pt-28 pb-14 sm:pb-24 min-h-screen">
       {/* Page Header */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-        <div className="max-w-3xl space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs text-electric-cyan font-semibold">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
+        <div className="max-w-3xl space-y-3 sm:space-y-4">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] sm:text-xs text-electric-cyan font-semibold">
             <Sparkles size={13} />
             <span>OFFICIAL COMMITTEE HIERARCHY • {academicYear}</span>
           </div>
 
-          <h1 className="text-4xl sm:text-6xl font-extrabold text-white tracking-tight leading-tight">
+          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-white tracking-tight leading-tight">
             Meet the <span className="text-gradient">Team Behind ACES</span>
           </h1>
 
-          <p className="text-base sm:text-lg text-slate-300 leading-relaxed font-normal">
-            Official departmental student leadership, execution leads, and committee members organizing workshops, hackathons, and technical initiatives at MVPS's KBTCOE Nashik.
+          <p className="text-xs sm:text-base lg:text-lg text-slate-300 leading-relaxed font-normal">
+            Official departmental student leadership, execution leads, and committee members driving ACES KBTCOE initiatives.
           </p>
         </div>
       </section>
 
       {/* Prominent Full Committee Photograph */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-8 sm:pb-12">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6 }}
-          className="rounded-3xl overflow-hidden border border-white/15 bg-navy-850/80 p-3 shadow-2xl"
+          className="rounded-2xl sm:rounded-3xl overflow-hidden border border-white/15 bg-navy-850/80 p-2 sm:p-3 shadow-2xl"
         >
           <div className="relative rounded-2xl overflow-hidden aspect-[16/9] sm:aspect-[21/9] bg-navy-900 group">
             <img
@@ -145,11 +145,11 @@ export const TeamPage = () => {
       </section>
 
       {/* Quick Navigation Filter Bar */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-12">
-        <div className="flex flex-wrap items-center justify-center gap-2 p-2 rounded-2xl bg-navy-900/80 border border-white/10 max-w-3xl mx-auto backdrop-blur-md">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-8 sm:mb-12">
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto flex-nowrap sm:flex-wrap sm:justify-center scrollbar-none p-1.5 sm:p-2 rounded-2xl bg-navy-900/80 border border-white/10 max-w-3xl mx-auto backdrop-blur-md">
           <button
             onClick={() => setActiveFilter('ALL')}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
+            className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap flex-shrink-0 transition-all ${
               activeFilter === 'ALL'
                 ? 'bg-gradient-to-r from-electric-blue to-electric-indigo text-white shadow-lg shadow-electric-blue/20'
                 : 'text-slate-400 hover:text-white hover:bg-white/5'

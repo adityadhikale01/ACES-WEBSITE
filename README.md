@@ -31,16 +31,18 @@ Built as a streamlined, production-ready club operations and event management pl
 ### Frontend (`frontend/`)
 - **Framework & Tooling:** React 19 (JSX) + Vite 6
 - **Routing & Data Loading:** React Router v7 (`RouterProvider`, route loaders & error boundaries)
-- **Styling & UI:** Tailwind CSS 3 (`#050b14` Midnight Technical Theme) + Framer Motion + Lucide Icons
-- **Utilities & Validation:** `html5-qrcode` (live webcam & uploaded screenshot QR decoding), shared client-side file format/size validation (`frontend/src/utils/fileValidation.js`), and form validation (`frontend/src/utils/formValidation.js`)
+- **Styling & UI:** Tailwind CSS 3 (`#050b14` Midnight Technical Theme) + Framer Motion (`framer-motion`) + `lucide-react` + `react-icons` (responsive mobile-first layout across public pages & admin panel cards)
+- **QR & Validation:** `html5-qrcode` (live webcam & uploaded screenshot QR decoding), shared client-side file format/size validation (`frontend/src/utils/fileValidation.js`), and form validation (`frontend/src/utils/formValidation.js`)
 
 ### Backend (`backend/`)
 - **Runtime & Framework:** Node.js (`v18+`) + Express 5 (ESM)
-- **Database & ODM:** MongoDB + Mongoose 8
+- **Database & ODM:** MongoDB (`mongoose`)
+- **Request Logging:** **Morgan** (`morgan`) HTTP request logger active in both development (`dev` format) and production (`:remote-addr - :method :url :status :res[content-length] - :response-time ms [:date[iso]]`)
 - **Request Validation:** Joi schemas (`joi`) across all write routes + MongoDB `ObjectId` parameter checks + centralized Express error handling
-- **Security:** `bcryptjs` password hashing, JWT (`Bearer` headers + HTTP-only cookies), `SUPER_ADMIN`/`ADMIN` RBAC guards, HTTP security headers, and sliding-window rate limiting on login/contact/registration routes
-- **Email & QR Delivery:** Nodemailer SMTP + automatic QR code pass generation (`qrcode`)
-- **Media & Audit Storage:** Cloudinary CDN integration with local disk fallback (`uploads/`), plus MongoDB binary backup (`PaymentProof.receiptData`) and direct **Gmail Account Google Drive** audit archiving (`backend/utils/googleDriveService.js` via Google Apps Script Web App or OAuth2) for permanent payment screenshots, total revenue & attendance records.
+- **Security & Auth:** `bcryptjs`, `jsonwebtoken`, `cookie-parser`, `cors`, `dotenv`, `SUPER_ADMIN`/`ADMIN` RBAC guards, HTTP security headers, and sliding-window rate limiting on login/contact/registration routes
+- **Email, Uploads & QR Delivery:** `nodemailer` SMTP, `multer` memory storage (`cloudinary` CDN or local `uploads/` fallback), automatic QR entry pass generation (`qrcode`), MongoDB binary proof backup, and Gmail Google Drive audit archiving (`backend/utils/googleDriveService.js`)
+
+> **Production Dependency Footprint:** All unused UI libraries (`@mui/*`, `leaflet`, `canvas-confetti`, etc.) and dead `activities` / `membership` / `multer-storage-cloudinary` modules have been removed so production installs stay fast and minimal.
 
 ---
 

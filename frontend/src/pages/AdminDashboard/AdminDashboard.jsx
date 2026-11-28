@@ -363,23 +363,23 @@ export const AdminDashboard = () => {
   ).length;
 
   return (
-    <div className="pt-28 pb-20 min-h-screen bg-[#060b16]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+    <div className="pt-20 sm:pt-28 pb-14 sm:pb-20 min-h-screen bg-[#060b16]">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
         {/* Clean Header */}
-        <div className="glass-card p-6 rounded-3xl border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
+        <div className="glass-card p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
             <img
               src={branding.logoUrl || "/assets/aces-logo.jpeg"}
               alt="ACES Logo"
-              className="w-12 h-12 rounded-2xl object-contain bg-white/5 border border-white/10 p-1"
+              className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl object-contain bg-white/5 border border-white/10 p-1 flex-shrink-0"
             />
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+                <h1 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight">
                   ACES Control Panel
                 </h1>
                 <span
-                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border inline-flex items-center gap-1 ${
+                  className={`px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black uppercase tracking-wider border inline-flex items-center gap-1 ${
                     isSuperAdmin
                       ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
                       : "bg-electric-blue/20 text-electric-cyan border-electric-blue/30"
@@ -387,12 +387,12 @@ export const AdminDashboard = () => {
                 >
                   <ShieldCheck size={11} />
                   <span>
-                    {isSuperAdmin ? "Superadmin • Complete Website Access" : "Admin • Events Operations Desk"}
+                    {isSuperAdmin ? "Superadmin" : "Event Admin"}
                   </span>
                 </span>
               </div>
-              <p className="text-xs text-slate-400">
-                Signed in as <strong className="text-white">{user?.fullName || user?.name}</strong> ({user?.email})
+              <p className="text-[11px] sm:text-xs text-slate-400 truncate">
+                <strong className="text-white">{user?.fullName || user?.name}</strong> • {user?.email}
               </p>
             </div>
           </div>
@@ -402,17 +402,17 @@ export const AdminDashboard = () => {
               type="button"
               onClick={loadAllAdminData}
               disabled={refreshing}
-              className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-300 border border-white/10 inline-flex items-center gap-1.5"
+              className="px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-white/5 hover:bg-white/10 text-[11px] sm:text-xs font-semibold text-slate-300 border border-white/10 inline-flex items-center gap-1.5"
             >
-              <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} />
+              <RefreshCw size={12} className={refreshing ? "animate-spin" : ""} />
               <span>Refresh</span>
             </button>
             <Link
               to="/"
               target="_blank"
-              className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-electric-cyan border border-white/10 inline-flex items-center gap-1.5"
+              className="px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-white/5 hover:bg-white/10 text-[11px] sm:text-xs font-semibold text-electric-cyan border border-white/10 inline-flex items-center gap-1.5"
             >
-              <span>View Website</span>
+              <span>Site</span>
               <ExternalLink size={12} />
             </Link>
             <button
@@ -421,16 +421,16 @@ export const AdminDashboard = () => {
                 await logout();
                 navigate("/");
               }}
-              className="px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-xs font-semibold text-rose-400 border border-rose-500/20 inline-flex items-center gap-1.5"
+              className="px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-[11px] sm:text-xs font-semibold text-rose-400 border border-rose-500/20 inline-flex items-center gap-1.5"
             >
-              <LogOut size={13} />
+              <LogOut size={12} />
               <span>Sign Out</span>
             </button>
           </div>
         </div>
 
-        {/* Minimal Navigation Tabs */}
-        <div className="flex flex-wrap items-center gap-2 bg-navy-900/70 p-2 rounded-2xl border border-white/10">
+        {/* Scrollable Mobile / Wrapped Desktop Navigation Tabs */}
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto flex-nowrap sm:flex-wrap scrollbar-none bg-navy-900/70 p-1.5 sm:p-2 rounded-2xl border border-white/10">
           {accessibleTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -442,7 +442,7 @@ export const AdminDashboard = () => {
                   setActiveTab(tab.id);
                   setSelectedEventForDesk(null);
                 }}
-                className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+                className={`px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center gap-1.5 sm:gap-2 whitespace-nowrap flex-shrink-0 ${
                   isActive
                     ? "bg-gradient-to-r from-electric-blue to-electric-indigo text-white shadow-lg shadow-blue-500/20"
                     : "text-slate-400 hover:text-white hover:bg-white/5"
