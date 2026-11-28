@@ -83,12 +83,12 @@ export function PaymentInspectModal({ payment, readOnly = false, onClose, onDeci
     }
     try {
       setLoading(true);
-      await api.payments.verifyProof(payment._id, {
+      const res = await api.payments.verifyProof(payment._id, {
         status,
         rejectionReason: rejectionReason.trim(),
         adminNotes: adminNote.trim(),
       });
-      onDecisionSuccess();
+      onDecisionSuccess(res);
       onClose();
     } catch (err) {
       setErrorMsg(err.message || "Failed to update payment verification");

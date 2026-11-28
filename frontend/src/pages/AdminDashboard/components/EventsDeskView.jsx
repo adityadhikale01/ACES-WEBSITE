@@ -549,10 +549,15 @@ export function EventsDeskView({
                     <strong className="text-white">{ev.venue}</strong>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px] uppercase">Registrations / Capacity</span>
+                    <span className="text-slate-400 block text-[10px] uppercase">Confirmed Seats / Capacity</span>
                     <strong className="text-electric-cyan">
-                      {attendees.length} / {ev.capacity || "Unlimited"}
+                      {ev.registeredCount ?? attendees.filter((a) => !ev.isPaid || ["VERIFIED", "PAYMENT_VERIFIED"].includes(a.paymentStatus)).length} / {ev.capacity || "Unlimited"}
                     </strong>
+                    {ev.isPaid && (
+                      <span className="block text-[10px] text-slate-400">
+                        ({attendees.length} total submission{attendees.length === 1 ? "" : "s"}, verified count only)
+                      </span>
+                    )}
                   </div>
                   <div>
                     <span className="text-slate-400 block text-[10px] uppercase">Checked-In Present</span>
@@ -1350,7 +1355,7 @@ export function EventsDeskView({
                       <span>{new Date(ev.startDate || ev.eventDate).toLocaleDateString()}</span>
                       <span>•</span>
                       <span className="font-semibold text-white">
-                        {ev.registeredCount || 0} / {ev.capacity || "∞"} Regs
+                        {ev.registeredCount || 0} / {ev.capacity || "∞"} {ev.isPaid ? "Verified" : "Regs"}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5">

@@ -13,6 +13,7 @@ import {
   getGoogleDriveConfig,
   uploadAuditFileToGmailDrive,
 } from '../../utils/googleDriveService.js';
+import { recalculateEventConfirmedCount } from '../../utils/eventCount.js';
 import { AppError } from '../../utils/AppError.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -321,15 +322,21 @@ export const reviewPaymentProof = async (req, res, next) => {
   const reg = await Registration.findById(payment.registrationId);
   const ev = await Event.findById(payment.eventId);
 
+  if (isApproved && reg?.status === 'CANCELLED') {
+    return next(
+      new AppError('Cannot verify payment for a cancelled registration.', 400)
+    );
+  }
+
+  let emailResult = null;
+
   if (isApproved) {
     if (reg) {
       reg.status = 'REGISTERED';
       reg.paymentStatus = 'VERIFIED';
       await reg.save();
     }
-    await Event.findByIdAndUpdate(payment.eventId, {
-      $inc: { registrationCount: 1, registeredCount: 1 },
-    });
+    await recalculateEventConfirmedCount(payment.eventId);
 
     if (reg && reg.email) {
       const formattedDate = ev?.startDate
@@ -338,7 +345,7 @@ export const reviewPaymentProof = async (req, res, next) => {
             timeStyle: 'short',
           })
         : '';
-      sendPaymentVerifiedEmail({
+      emailResult = await sendPaymentVerifiedEmail({
         to: reg.email,
         studentName: reg.fullName || reg.name || 'Participant',
         eventTitle: ev?.title || 'ACES Departmental Event',
@@ -349,31 +356,51 @@ export const reviewPaymentProof = async (req, res, next) => {
           ev?.whatsappGroupUrl || ev?.whatsappLink || 'https://chat.whatsapp.com/ACES-KBTCOE-Events',
         eventDate: formattedDate,
         venue: ev?.venue || 'Dept. of Computer Engineering, MVPS KBTCOE',
-      }).catch((err) => console.warn('Payment email send notice:', err.message));
+      }).catch((err) => ({
+        success: false,
+        userMessage: err.message,
+        hint: 'Check SMTP configuration in Admin Panel -> Website Contents.',
+      }));
     }
   } else {
     if (reg) {
+      reg.status = 'WAITLISTED';
       reg.paymentStatus = 'REJECTED';
       await reg.save();
+      await recalculateEventConfirmedCount(payment.eventId);
 
       if (reg.email) {
-        sendPaymentRejectedEmail({
+        emailResult = await sendPaymentRejectedEmail({
           to: reg.email,
           studentName: reg.fullName || reg.name || 'Participant',
           eventTitle: ev?.title || 'ACES Departmental Event',
           ticketId: reg.ticketId || `ACES-EVT-${reg._id.toString().slice(-6).toUpperCase()}`,
           rejectionReason: payment.rejectionReason,
           utrNumber: payment.utrNumber || payment.utrReference || '',
-        }).catch((err) => console.warn('Payment rejection email notice:', err.message));
+        }).catch((err) => ({
+          success: false,
+          userMessage: err.message,
+          hint: 'Check SMTP configuration in Admin Panel -> Website Contents.',
+        }));
       }
     }
   }
 
+  const emailDelivered = Boolean(emailResult?.success);
+  const emailError = emailResult && !emailResult.success ? (emailResult.userMessage || emailResult.error) : null;
+  const emailHint = emailResult && !emailResult.success ? (emailResult.hint || null) : null;
+
   res.status(200).json({
     success: true,
-    message: `Payment proof marked as ${newStatus}`,
+    message: emailError
+      ? `Payment proof marked as ${newStatus}, but email failed: ${emailError}`
+      : `Payment proof marked as ${newStatus}${emailDelivered ? ' and notification email sent.' : '.'}`,
     payment,
     submission: payment,
+    emailDelivered,
+    emailMode: emailResult?.mode || null,
+    emailError,
+    emailHint,
   });
 };
 

@@ -4,6 +4,7 @@ import PaymentProof from '../payments/paymentModel.js';
 import { Album } from '../gallery/galleryModel.js';
 import { AppError } from '../../utils/AppError.js';
 import { saveUploadedFile } from '../../utils/fileStorage.js';
+import { attachLiveEventCounts, recalculateEventConfirmedCount } from '../../utils/eventCount.js';
 
 const slugify = (text) => {
   return (text || '')
@@ -71,7 +72,8 @@ export const getAllEvents = async (req, res) => {
     ];
   }
 
-  const events = await Event.find(filter).sort({ startDate: -1, eventDate: -1, createdAt: -1 });
+  const rawEvents = await Event.find(filter).sort({ startDate: -1, eventDate: -1, createdAt: -1 });
+  const events = await attachLiveEventCounts(rawEvents);
 
   res.status(200).json({
     success: true,
@@ -82,12 +84,14 @@ export const getAllEvents = async (req, res) => {
 
 export const getEventBySlug = async (req, res, next) => {
   const { slug } = req.params;
-  const event = await Event.findOne({
+  const rawEvent = await Event.findOne({
     $or: [{ slug }, { _id: slug.match(/^[0-9a-fA-F]{24}$/) ? slug : null }],
   });
-  if (!event) {
+  if (!rawEvent) {
     return next(new AppError(`Event not found with slug/id: ${slug}`, 404));
   }
+
+  const event = await attachLiveEventCounts(rawEvent);
 
   res.status(200).json({
     success: true,
@@ -282,6 +286,11 @@ export const updateEvent = async (req, res, next) => {
     runValidators: true,
   });
 
+  if (updated) {
+    await recalculateEventConfirmedCount(updated._id);
+  }
+  const hydratedEvent = updated ? await attachLiveEventCounts(updated) : updated;
+
   // Auto-trigger non-blocking audit archive sync when event transitions to CLOSED / COMPLETED
   if (
     updated &&
@@ -296,7 +305,7 @@ export const updateEvent = async (req, res, next) => {
   res.status(200).json({
     success: true,
     message: 'Event updated successfully',
-    event: updated,
+    event: hydratedEvent,
   });
 };
 

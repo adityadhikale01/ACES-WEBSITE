@@ -612,7 +612,20 @@ export const AdminDashboard = () => {
         payment={inspectingPayment}
         readOnly={Boolean(inspectingPayment?.isReadOnly)}
         onClose={() => setInspectingPayment(null)}
-        onDecisionSuccess={() => loadAllAdminData()}
+        onDecisionSuccess={(res) => {
+          setDashboardError("");
+          setDashboardSuccess("");
+          if (res?.emailError) {
+            setDashboardError(
+              `Payment status updated, but participant email failed: ${res.emailError}${
+                res.emailHint ? ` (${res.emailHint})` : ""
+              }`
+            );
+          } else if (res?.message) {
+            setDashboardSuccess(res.message);
+          }
+          loadAllAdminData();
+        }}
       />
     </div>
   );

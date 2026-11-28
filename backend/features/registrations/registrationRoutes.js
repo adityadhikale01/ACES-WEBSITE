@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   registerForEvent,
+  getRegistrationStatusByDevice,
   cancelRegistration,
   getMyRegistrations,
   getEventAttendees,
@@ -46,6 +47,7 @@ router.post(
   validateCreateRegistration,
   WrapAsync(registerForEvent)
 );
+router.get('/status', WrapAsync(getRegistrationStatusByDevice));
 router.delete('/:id', authMiddleware, validateObjectIdParam('id'), WrapAsync(cancelRegistration));
 router.get('/my', authMiddleware, WrapAsync(getMyRegistrations));
 

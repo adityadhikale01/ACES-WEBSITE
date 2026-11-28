@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   getContentByKey,
+  getEmailServiceStatus,
   updateContentByKey,
   uploadContentImage,
   sendTestEmailHandler,
@@ -11,6 +12,9 @@ import { imageUpload } from '../../middleware/uploadMiddleware.js';
 import { WrapAsync } from '../../utils/WrapAsync.js';
 
 const router = express.Router();
+
+// Live SMTP health status (Superadmin only — registered before /:key)
+router.get('/email-status', requireSuperAdmin, WrapAsync(getEmailServiceStatus));
 
 router.get('/:key', WrapAsync(getContentByKey));
 

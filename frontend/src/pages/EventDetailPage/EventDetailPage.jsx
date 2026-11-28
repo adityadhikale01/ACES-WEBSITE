@@ -22,12 +22,66 @@ import {
   Trash2,
   UploadCloud,
   FileCheck,
+  RefreshCw,
 } from 'lucide-react';
 import { FaWhatsapp } from 'react-icons/fa';
 import { api } from '../../services/api.js';
 import { useAuth } from '../../auth/authContext.jsx';
 import { validateUploadFile, ALLOWED_IMAGE_ACCEPT } from '../../utils/fileValidation.js';
 import { isValidEmail, isValidPhone } from '../../utils/formValidation.js';
+
+const DEVICE_REG_KEY = 'aces_device_event_registrations_v1';
+
+function readDeviceRegMap() {
+  try {
+    const raw = localStorage.getItem(DEVICE_REG_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function getDeviceRegistration(eventId) {
+  if (!eventId) return null;
+  const map = readDeviceRegMap();
+  return map[String(eventId)] || null;
+}
+
+function saveDeviceRegistration(eventId, regData, whatsappGroupUrl = '') {
+  if (!eventId || !regData?.ticketId) return;
+  try {
+    const map = readDeviceRegMap();
+    map[String(eventId)] = {
+      _id: regData._id,
+      ticketId: regData.ticketId,
+      fullName: regData.fullName || regData.name || '',
+      email: regData.email || '',
+      status: regData.status || 'REGISTERED',
+      paymentStatus: regData.paymentStatus || 'FREE',
+      isPaidEvent: Boolean(regData.isPaidEvent),
+      groupName: regData.groupName || '',
+      utrReference: regData.utrReference || '',
+      rejectionReason: regData.rejectionReason || '',
+      whatsappGroupUrl: whatsappGroupUrl || regData.whatsappGroupUrl || '',
+      savedAt: new Date().toISOString(),
+    };
+    localStorage.setItem(DEVICE_REG_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota / private mode failures
+  }
+}
+
+function clearDeviceRegistration(eventId) {
+  if (!eventId) return;
+  try {
+    const map = readDeviceRegMap();
+    delete map[String(eventId)];
+    localStorage.setItem(DEVICE_REG_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage failures
+  }
+}
 
 export const EventDetailPage = () => {
   const { slug } = useParams();
@@ -71,11 +125,42 @@ export const EventDetailPage = () => {
   // Submission statuses
   const [submitting, setSubmitting] = useState(false);
   const [stepError, setStepError] = useState(null);
+  const [emailWarning, setEmailWarning] = useState(null);
+  const [refreshingStatus, setRefreshingStatus] = useState(false);
 
   const navigate = useNavigate();
 
+  const syncDeviceRegistrationFromServer = async (evObj, ticketIdToCheck) => {
+    if (!evObj?._id || !ticketIdToCheck) return;
+    try {
+      const statusRes = await api.registrations.getDeviceStatus(evObj._id, ticketIdToCheck);
+      if (statusRes.success && statusRes.registered && statusRes.registration) {
+        const syncedReg = statusRes.registration;
+        const waUrl =
+          statusRes.whatsappGroupUrl ||
+          evObj.whatsappGroupUrl ||
+          evObj.whatsappLink ||
+          'https://chat.whatsapp.com/ACES-KBTCOE-Events';
+        setIsRegistered(true);
+        setRegistrationData(syncedReg);
+        setAssignedTicketId(syncedReg.ticketId);
+        setAssignedWhatsappUrl(waUrl);
+        if (syncedReg.fullName) setNameInput(syncedReg.fullName);
+        if (syncedReg.email) setEmailInput(syncedReg.email);
+        saveDeviceRegistration(evObj._id, syncedReg, waUrl);
+      } else if (statusRes.success && statusRes.registered === false) {
+        clearDeviceRegistration(evObj._id);
+        setIsRegistered(false);
+        setRegistrationData(null);
+        setAssignedTicketId('');
+      }
+    } catch {
+      // Keep local device record if server is temporarily unreachable
+    }
+  };
+
   useEffect(() => {
-    if (user) {
+    if (user && !isRegistered) {
       setNameInput(user.fullName || user.name || '');
       setEmailInput(user.email || '');
       if (user.phone) setPhoneInput(user.phone);
@@ -83,20 +168,39 @@ export const EventDetailPage = () => {
       if (user.academicYear) setYearInput(user.academicYear);
       if (user.prn) setPrnInput(user.prn);
     }
-  }, [user]);
+  }, [user, isRegistered]);
 
   useEffect(() => {
     const fetchEvent = async () => {
       if (!slug) return;
       try {
         setLoading(true);
+        setIsRegistered(false);
+        setRegistrationData(null);
+        setEmailWarning(null);
         const res = await api.events.getBySlug(slug);
         if (res.success && res.event) {
           setEvent(res.event);
           if (res.event.isGroupEvent) {
             setIsGroupReg(true);
           }
-          if (res.userRegistrationStatus?.isRegistered) {
+
+          // Check persistent device registration record first
+          const cached = getDeviceRegistration(res.event._id);
+          if (cached?.ticketId) {
+            const waUrl =
+              res.event.whatsappGroupUrl ||
+              res.event.whatsappLink ||
+              cached.whatsappGroupUrl ||
+              'https://chat.whatsapp.com/ACES-KBTCOE-Events';
+            setIsRegistered(true);
+            setRegistrationData(cached);
+            setAssignedTicketId(cached.ticketId);
+            setAssignedWhatsappUrl(waUrl);
+            if (cached.fullName) setNameInput(cached.fullName);
+            if (cached.email) setEmailInput(cached.email);
+            await syncDeviceRegistrationFromServer(res.event, cached.ticketId);
+          } else if (res.userRegistrationStatus?.isRegistered) {
             setIsRegistered(true);
             setRegistrationData(res.userRegistrationStatus.registration);
           }
@@ -178,6 +282,10 @@ export const EventDetailPage = () => {
     }
     for (let i = 0; i < groupMembers.length; i++) {
       const m = groupMembers[i];
+      if (!m.name?.trim() || m.name.trim().length < 2) {
+        setStepError(`Co-participant #${i + 2} full name (at least 2 characters) is required, or remove the empty row.`);
+        return;
+      }
       if (m.email && !isValidEmail(m.email)) {
         setStepError(`Co-participant #${i + 2} has an invalid email address.`);
         return;
@@ -195,18 +303,22 @@ export const EventDetailPage = () => {
     e.preventDefault();
     if (!event) return;
     setStepError(null);
+    setEmailWarning(null);
 
-    if (event.isPaid && !utrInput.trim() && !screenshotFile) {
-      setStepError('Please enter your UPI UTR reference number or attach your payment screenshot.');
+    if (event.isPaid && (!utrInput.trim() || utrInput.trim().length < 4)) {
+      setStepError('Please enter your UPI Transaction Reference (UTR, minimum 4 characters).');
       return;
     }
-    if (event.isPaid && utrInput.trim() && utrInput.trim().length < 4) {
-      setStepError('UPI UTR / Transaction Reference must be at least 4 characters.');
+    if (event.isPaid && !screenshotFile) {
+      setStepError('Please upload your payment receipt screenshot image (JPG, JPEG, PNG, or WEBP).');
       return;
     }
 
     try {
       setSubmitting(true);
+      const cleanedMembers = groupMembers.filter(
+        (m) => m.name?.trim() || m.email?.trim() || m.phone?.trim() || m.prn?.trim()
+      );
       const formData = new FormData();
       formData.append('eventId', event._id);
       formData.append('fullName', nameInput.trim());
@@ -222,7 +334,7 @@ export const EventDetailPage = () => {
       if (isGroupReg) {
         formData.append('isGroupRegistration', 'true');
         formData.append('groupName', groupNameInput.trim());
-        formData.append('groupMembers', JSON.stringify(groupMembers));
+        formData.append('groupMembers', JSON.stringify(cleanedMembers));
       }
 
       if (event.isPaid) {
@@ -234,14 +346,55 @@ export const EventDetailPage = () => {
       const res = await api.registrations.register(formData);
 
       if (res.success) {
-        const generatedTicket = res.ticketId || res.registration?.ticketId || `ACES-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
-        const whatsapp = res.whatsappGroupUrl || event.whatsappGroupUrl || event.whatsappLink || 'https://chat.whatsapp.com/ACES-KBTCOE-Events';
+        const regObj = res.registration || {};
+        const generatedTicket =
+          res.ticketId || regObj.ticketId || `ACES-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
+        const whatsapp =
+          res.whatsappGroupUrl || event.whatsappGroupUrl || event.whatsappLink || 'https://chat.whatsapp.com/ACES-KBTCOE-Events';
+
+        const savedPayload = {
+          ...regObj,
+          ticketId: generatedTicket,
+          fullName: regObj.fullName || regObj.name || nameInput.trim(),
+          email: regObj.email || emailInput.trim(),
+          isPaidEvent: Boolean(event.isPaid),
+          paymentStatus: regObj.paymentStatus || (event.isPaid ? 'PROOF_SUBMITTED' : 'FREE'),
+          utrReference: regObj.utrReference || utrInput.trim(),
+        };
 
         setAssignedTicketId(generatedTicket);
         setAssignedWhatsappUrl(whatsapp);
         setIsRegistered(true);
-        setRegistrationData(res.registration);
-        setRegStep(3); // Advance to confirmation & WhatsApp Step
+        setRegistrationData(savedPayload);
+        saveDeviceRegistration(event._id, savedPayload, whatsapp);
+
+        if (res.emailError) {
+          setEmailWarning({
+            message: res.emailError,
+            hint: res.emailHint || 'Save or screenshot your QR Event Pass directly from this screen.',
+          });
+        }
+
+        // Update live confirmed count accurately (free only increments immediately; paid awaits verification)
+        if (typeof res.confirmedCount === 'number') {
+          setEvent((prev) =>
+            prev
+              ? { ...prev, registeredCount: res.confirmedCount, registrationCount: res.confirmedCount }
+              : prev
+          );
+        } else if (!event.isPaid && !res.alreadyRegistered) {
+          setEvent((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  registeredCount: (prev.registeredCount || 0) + 1,
+                  registrationCount: (prev.registrationCount || 0) + 1,
+                }
+              : prev
+          );
+        }
+
+        setRegStep(3);
       }
     } catch (err) {
       setStepError(err.message || 'Failed to complete registration.');
@@ -301,8 +454,33 @@ export const EventDetailPage = () => {
 
   const feePaise = event.fee || event.feeAmountInPaise || 0;
   const feeDisplay = event.isPaid ? `₹${(feePaise / 100).toFixed(2)}` : 'FREE';
-  const canRegister = event.status === 'PUBLISHED';
+  const confirmedCount = Number(event.registeredCount ?? event.registrationCount ?? 0);
+  const isClosed = ['CLOSED', 'COMPLETED', 'CANCELLED', 'REGISTRATION_CLOSED'].includes(event.status);
+  const isDeadlinePassed = Boolean(
+    event.registrationDeadline && new Date(event.registrationDeadline) < new Date()
+  );
+  const isSeatsFull = Boolean(event.capacity && event.capacity > 0 && confirmedCount >= event.capacity);
+  const canRegister = event.status === 'PUBLISHED' && !isDeadlinePassed && !isSeatsFull;
   const upiId = event.paymentUpiId || event.upiId || 'aces.kbtcoe@upi';
+
+  const currentPaymentStatus =
+    registrationData?.paymentStatus || (event.isPaid ? 'PROOF_SUBMITTED' : 'FREE');
+  const isPassVerified =
+    !event.isPaid || ['VERIFIED', 'PAYMENT_VERIFIED'].includes(currentPaymentStatus);
+  const isPassRejected = Boolean(event.isPaid && currentPaymentStatus === 'REJECTED');
+  const isPassPending = Boolean(isRegistered && event.isPaid && !isPassVerified && !isPassRejected);
+  const activeTicketId = assignedTicketId || registrationData?.ticketId || '';
+
+  const handleManualStatusRefresh = async () => {
+    if (!event?._id || !activeTicketId) return;
+    setRefreshingStatus(true);
+    await syncDeviceRegistrationFromServer(event, activeTicketId);
+    try {
+      const evFresh = await api.events.getBySlug(slug);
+      if (evFresh.success && evFresh.event) setEvent(evFresh.event);
+    } catch {}
+    setRefreshingStatus(false);
+  };
 
   return (
     <div className="pt-24 sm:pt-28 pb-12 sm:pb-20 min-h-screen">
@@ -446,38 +624,132 @@ export const EventDetailPage = () => {
                   <Users size={16} className="text-electric-cyan flex-shrink-0 mt-0.5" />
                   <div>
                     <strong className="block text-white">Confirmed Participants</strong>
-                    <span>{event.registeredCount || event.registrationCount || 0} registered</span>
+                    <span>
+                      {confirmedCount}
+                      {event.capacity ? ` / ${event.capacity} seats` : ' registered'}
+                    </span>
+                    {event.isPaid && (
+                      <span className="block text-[10px] text-slate-400">
+                        Verified payments only
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
 
-              {/* Action Button: Opens 3-Step Wizard with or without login */}
+              {/* Action / Device Registration Pass Box (Never shows Register button again once registered on this device) */}
               <div>
                 {isRegistered ? (
-                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-center space-y-2">
-                    <div className="flex items-center justify-center gap-1.5 text-emerald-400 text-xs font-bold uppercase">
-                      <CheckCircle2 size={15} />
-                      <span>Registered For Event</span>
-                    </div>
-                    {registrationData?.ticketId && (
-                      <div className="text-xs font-mono font-bold text-white bg-black/40 px-2 py-1 rounded-lg">
-                        Pass ID: {registrationData.ticketId}
+                  isPassVerified ? (
+                    <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-center space-y-3">
+                      <div className="flex items-center justify-center gap-1.5 text-emerald-400 text-xs font-bold uppercase">
+                        <CheckCircle2 size={15} />
+                        <span>Official Event Entry Pass</span>
                       </div>
-                    )}
-                    <button
-                      onClick={() => {
-                        setRegStep(3);
-                        setIsModalOpen(true);
-                      }}
-                      className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-colors"
-                    >
-                      View Ticket & WhatsApp Group
-                    </button>
-                  </div>
+
+                      {activeTicketId && (
+                        <>
+                          <div className="p-2 bg-white rounded-xl inline-block shadow-md">
+                            <img
+                              src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(activeTicketId)}`}
+                              alt={`QR Pass ${activeTicketId}`}
+                              className="w-28 h-28 object-contain"
+                            />
+                          </div>
+                          <div className="text-xs font-mono font-bold text-white bg-black/40 px-2.5 py-1.5 rounded-lg">
+                            Pass ID: {activeTicketId}
+                          </div>
+                        </>
+                      )}
+
+                      <p className="text-[11px] text-slate-300 leading-relaxed">
+                        Registered on this device as <strong className="text-white">{registrationData?.fullName || nameInput}</strong>.
+                      </p>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRegStep(3);
+                          setIsModalOpen(true);
+                        }}
+                        className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold transition-colors"
+                      >
+                        Open Full Pass &amp; WhatsApp Group
+                      </button>
+                    </div>
+                  ) : isPassRejected ? (
+                    <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-center space-y-2.5">
+                      <div className="flex items-center justify-center gap-1.5 text-rose-400 text-xs font-bold uppercase">
+                        <AlertCircle size={15} />
+                        <span>Payment Not Verified</span>
+                      </div>
+                      {activeTicketId && (
+                        <div className="text-[11px] font-mono font-bold text-slate-200 bg-black/40 px-2 py-1 rounded-lg">
+                          Ref ID: {activeTicketId}
+                        </div>
+                      )}
+                      <p className="text-[11px] text-rose-200 leading-relaxed">
+                        {registrationData?.rejectionReason || 'Your submitted payment proof could not be verified by the admin.'}
+                      </p>
+                      {canRegister && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStepError(null);
+                            setRegStep(2);
+                            setIsModalOpen(true);
+                          }}
+                          className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold transition-colors"
+                        >
+                          Re-submit Payment Proof
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-center space-y-2.5">
+                      <div className="flex items-center justify-center gap-1.5 text-amber-300 text-xs font-bold uppercase">
+                        <Clock size={15} />
+                        <span>Payment Verification Pending</span>
+                      </div>
+                      {activeTicketId && (
+                        <div className="text-xs font-mono font-bold text-amber-200 bg-black/40 px-2 py-1 rounded-lg">
+                          Ref ID: {activeTicketId}
+                        </div>
+                      )}
+                      <p className="text-[11px] text-slate-200 leading-relaxed">
+                        Your registration and payment proof have been received.{' '}
+                        <strong className="text-amber-300">
+                          Your official event pass will be sent on email after confirmation from the admin.
+                        </strong>
+                      </p>
+                      <div className="flex flex-col gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={handleManualStatusRefresh}
+                          disabled={refreshingStatus}
+                          className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <RefreshCw size={12} className={refreshingStatus ? 'animate-spin' : ''} />
+                          <span>{refreshingStatus ? 'Checking...' : 'Check Confirmation Status'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRegStep(3);
+                            setIsModalOpen(true);
+                          }}
+                          className="w-full py-2 rounded-xl bg-black/30 hover:bg-black/40 text-slate-300 text-[11px] font-semibold transition-colors"
+                        >
+                          View Submission Summary
+                        </button>
+                      </div>
+                    </div>
+                  )
                 ) : (
                   <button
                     disabled={!canRegister}
                     onClick={() => {
+                      setStepError(null);
                       setRegStep(1);
                       setIsModalOpen(true);
                     }}
@@ -491,8 +763,12 @@ export const EventDetailPage = () => {
                       ? event.isPaid
                         ? `Register for Event (${feeDisplay})`
                         : 'Register for Free'
-                      : ['CLOSED', 'COMPLETED'].includes(event.status)
+                      : isClosed
                       ? 'Event Closed • Registration Locked'
+                      : isDeadlinePassed
+                      ? 'Registration Deadline Passed'
+                      : isSeatsFull
+                      ? 'Seats Full (Capacity Reached)'
                       : 'Registration Unavailable'}
                   </button>
                 )}
@@ -861,7 +1137,7 @@ export const EventDetailPage = () => {
                       {/* Screenshot Upload */}
                       <div>
                         <label className="block text-slate-300 mb-1 font-semibold">
-                          Upload Payment Screenshot Receipt
+                          Upload Payment Screenshot Receipt <span className="text-rose-400">*</span>
                         </label>
                         <div className="p-4 rounded-2xl bg-navy-950 border-2 border-dashed border-white/15 hover:border-amber-400/50 transition-colors text-center">
                           {screenshotPreview ? (
@@ -933,117 +1209,219 @@ export const EventDetailPage = () => {
               )}
 
               {/* ========================================================================= */}
-              {/* STEP 3: TICKET ID ASSIGNMENT & JOIN WHATSAPP GROUP                        */}
+              {/* STEP 3: FREE/VERIFIED PASS QR OR PAID PENDING VERIFICATION SUMMARY        */}
               {/* ========================================================================= */}
               {regStep === 3 && (
-                <div className="space-y-6 text-center">
-                  <div className="w-14 h-14 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/20">
-                    <CheckCircle2 size={32} />
-                  </div>
-
-                  <div className="space-y-1">
-                    <h3 className="text-2xl font-black text-white">Registration Confirmed!</h3>
-                    <p className="text-xs text-slate-300">
-                      You are officially registered for <strong className="text-white">{event.title}</strong>.
-                    </p>
-                  </div>
-
-                  {/* Assigned Event Ticket ID Badge */}
-                  <div className="p-5 rounded-2xl bg-navy-950 border border-electric-cyan/40 text-left space-y-3 relative overflow-hidden">
-                    <div className="absolute top-0 right-0 w-32 h-32 bg-electric-cyan/10 rounded-full blur-2xl pointer-events-none" />
-
-                    <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-electric-cyan">
-                        ASSIGNED EVENT PASS ID
-                      </span>
-                      <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-400">
-                        SEAT RESERVED
-                      </span>
+                isPassPending ? (
+                  <div className="space-y-5 text-center">
+                    <div className="w-14 h-14 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center mx-auto shadow-lg shadow-amber-500/15">
+                      <Clock size={30} />
                     </div>
 
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-xl sm:text-2xl font-black text-white tracking-wider">
-                        {assignedTicketId || registrationData?.ticketId || 'ACES-CONFIRMED'}
-                      </span>
+                    <div className="space-y-1.5">
+                      <h3 className="text-xl sm:text-2xl font-black text-white">
+                        Payment Proof Submitted!
+                      </h3>
+                      <p className="text-xs text-slate-300 leading-relaxed max-w-md mx-auto">
+                        Thank you for registering for <strong className="text-white">{event.title}</strong>.
+                        An ACES coordinator will verify your UPI transaction shortly.
+                      </p>
+                    </div>
+
+                    <div className="p-4 sm:p-5 rounded-2xl bg-navy-950 border border-amber-500/35 text-left space-y-3">
+                      <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                          REGISTRATION REFERENCE ID
+                        </span>
+                        <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 uppercase">
+                          Pending Admin Verification
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-lg sm:text-xl font-black text-white tracking-wider truncate">
+                          {activeTicketId || 'PENDING'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => copyToClipboard(activeTicketId, 'ticket')}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-white transition-colors flex-shrink-0"
+                        >
+                          {copiedTicket ? (
+                            <>
+                              <Check size={13} className="text-emerald-400" />
+                              <span className="text-emerald-400 font-bold">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy size={13} />
+                              <span>Copy Ref</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      <div className="text-[11px] text-slate-400 pt-2 border-t border-white/5 space-y-1">
+                        <div>
+                          Participant: <strong className="text-white">{registrationData?.fullName || nameInput}</strong>
+                        </div>
+                        {(registrationData?.utrReference || utrInput) && (
+                          <div>
+                            Submitted UTR: <strong className="font-mono text-amber-300">{registrationData?.utrReference || utrInput}</strong>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200 leading-relaxed">
+                        <strong>When do I get my QR Event Pass?</strong> Your official Event Entry Pass with scannable QR code will be sent directly to{' '}
+                        <strong className="text-white">{registrationData?.email || emailInput}</strong> once payment is confirmed by the admin.
+                      </div>
+                    </div>
+
+                    <div className="pt-1 flex flex-col sm:flex-row gap-2.5">
                       <button
                         type="button"
-                        onClick={() => copyToClipboard(assignedTicketId || registrationData?.ticketId, 'ticket')}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-white transition-colors"
+                        onClick={handleManualStatusRefresh}
+                        disabled={refreshingStatus}
+                        className="flex-1 py-3 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
                       >
-                        {copiedTicket ? (
-                          <>
-                            <Check size={13} className="text-emerald-400" />
-                            <span className="text-emerald-400 font-bold">Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy size={13} />
-                            <span>Copy ID</span>
-                          </>
-                        )}
+                        <RefreshCw size={13} className={refreshingStatus ? 'animate-spin' : ''} />
+                        <span>{refreshingStatus ? 'Checking Status...' : 'Check Confirmation Status'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsModalOpen(false)}
+                        className="flex-1 py-3 rounded-xl bg-gradient-to-r from-electric-blue to-electric-indigo text-white font-bold text-xs transition-colors"
+                      >
+                        Return to Event Page
                       </button>
                     </div>
-
-                    <div className="text-[11px] text-slate-400 pt-1 border-t border-white/5 flex flex-wrap justify-between gap-2">
-                      <span>Participant: <strong className="text-white">{nameInput || registrationData?.fullName}</strong></span>
-                      <span>Venue: <strong className="text-white">{event.venue}</strong></span>
-                    </div>
-
-                    {/* Embedded QR Code for Instant Entry Scan */}
-                    <div className="pt-3 text-center border-t border-white/10">
-                      <div className="p-2.5 bg-white rounded-2xl inline-block shadow-xl shadow-cyan-500/10">
-                        <img
-                          src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(assignedTicketId || registrationData?.ticketId || 'ACES-PASS')}`}
-                          alt="Ticket Pass QR"
-                          className="w-28 h-28 object-contain"
-                        />
-                      </div>
-                      <p className="text-[10px] text-electric-cyan font-bold mt-1.5">
-                        📷 Show this QR Code at the event entrance for instant check-in
-                      </p>
-                      <p className="text-[10px] text-slate-400">
-                        A verified entry pass with QR code has also been sent to your email.
-                      </p>
-                    </div>
                   </div>
+                ) : (
+                  <div className="space-y-6 text-center">
+                    <div className="w-14 h-14 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/20">
+                      <CheckCircle2 size={32} />
+                    </div>
 
-                  {/* WhatsApp Community Join Section */}
-                  <div className="p-5 rounded-2xl bg-gradient-to-r from-emerald-950/60 to-navy-950 border border-emerald-500/40 text-left space-y-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-emerald-500 text-white flex items-center justify-center flex-shrink-0 shadow-lg shadow-emerald-500/30">
-                        <FaWhatsapp size={20} />
+                    <div className="space-y-1">
+                      <h3 className="text-2xl font-black text-white">Registration Confirmed!</h3>
+                      <p className="text-xs text-slate-300">
+                        You are officially registered for <strong className="text-white">{event.title}</strong>.
+                      </p>
+                    </div>
+
+                    {emailWarning && (
+                      <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-left text-xs space-y-1">
+                        <div className="font-bold text-amber-300 flex items-center gap-1.5">
+                          <AlertCircle size={14} />
+                          <span>Email Pass Delivery Warning</span>
+                        </div>
+                        <p className="text-[11px] text-amber-100">{emailWarning.message}</p>
+                        {emailWarning.hint && (
+                          <p className="text-[10px] text-amber-200/80">{emailWarning.hint}</p>
+                        )}
                       </div>
-                      <div>
-                        <h4 className="text-sm font-bold text-white">Join Event WhatsApp Group</h4>
-                        <p className="text-[11px] text-slate-300">
-                          Receive live announcements, schedule notices, setup links, and Q&A.
+                    )}
+
+                    {/* Assigned Event Ticket ID Badge */}
+                    <div className="p-5 rounded-2xl bg-navy-950 border border-electric-cyan/40 text-left space-y-3 relative overflow-hidden">
+                      <div className="absolute top-0 right-0 w-32 h-32 bg-electric-cyan/10 rounded-full blur-2xl pointer-events-none" />
+
+                      <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-electric-cyan">
+                          ASSIGNED EVENT PASS ID
+                        </span>
+                        <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-400">
+                          SEAT CONFIRMED
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-xl sm:text-2xl font-black text-white tracking-wider">
+                          {activeTicketId || 'ACES-CONFIRMED'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => copyToClipboard(activeTicketId, 'ticket')}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-white transition-colors"
+                        >
+                          {copiedTicket ? (
+                            <>
+                              <Check size={13} className="text-emerald-400" />
+                              <span className="text-emerald-400 font-bold">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy size={13} />
+                              <span>Copy ID</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      <div className="text-[11px] text-slate-400 pt-1 border-t border-white/5 flex flex-wrap justify-between gap-2">
+                        <span>Participant: <strong className="text-white">{registrationData?.fullName || nameInput}</strong></span>
+                        <span>Venue: <strong className="text-white">{event.venue}</strong></span>
+                      </div>
+
+                      {/* Embedded QR Code for Instant Entry Scan */}
+                      <div className="pt-3 text-center border-t border-white/10">
+                        <div className="p-2.5 bg-white rounded-2xl inline-block shadow-xl shadow-cyan-500/10">
+                          <img
+                            src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(activeTicketId || 'ACES-PASS')}`}
+                            alt="Ticket Pass QR"
+                            className="w-28 h-28 object-contain"
+                          />
+                        </div>
+                        <p className="text-[10px] text-electric-cyan font-bold mt-1.5">
+                          📷 Show this QR Code at the event entrance for instant check-in
                         </p>
+                        {!emailWarning && (
+                          <p className="text-[10px] text-slate-400">
+                            A verified entry pass with QR code has also been sent to your email.
+                          </p>
+                        )}
                       </div>
                     </div>
 
-                    <a
-                      href={assignedWhatsappUrl || event.whatsappGroupUrl || event.whatsappLink || 'https://chat.whatsapp.com/ACES-KBTCOE-Events'}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="w-full py-3.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 transition-all hover:scale-[1.01]"
-                    >
-                      <FaWhatsapp size={16} />
-                      <span>Join WhatsApp Group Now</span>
-                      <ExternalLink size={13} />
-                    </a>
-                  </div>
+                    {/* WhatsApp Community Join Section */}
+                    <div className="p-5 rounded-2xl bg-gradient-to-r from-emerald-950/60 to-navy-950 border border-emerald-500/40 text-left space-y-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-emerald-500 text-white flex items-center justify-center flex-shrink-0 shadow-lg shadow-emerald-500/30">
+                          <FaWhatsapp size={20} />
+                        </div>
+                        <div>
+                          <h4 className="text-sm font-bold text-white">Join Event WhatsApp Group</h4>
+                          <p className="text-[11px] text-slate-300">
+                            Receive live announcements, schedule notices, setup links, and Q&A.
+                          </p>
+                        </div>
+                      </div>
 
-                  {/* Done / Close Button */}
-                  <div className="pt-2">
-                    <button
-                      type="button"
-                      onClick={() => setIsModalOpen(false)}
-                      className="w-full py-3 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-xs transition-colors"
-                    >
-                      Done & Return to Event
-                    </button>
+                      <a
+                        href={assignedWhatsappUrl || event.whatsappGroupUrl || event.whatsappLink || 'https://chat.whatsapp.com/ACES-KBTCOE-Events'}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="w-full py-3.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 transition-all hover:scale-[1.01]"
+                      >
+                        <FaWhatsapp size={16} />
+                        <span>Join WhatsApp Group Now</span>
+                        <ExternalLink size={13} />
+                      </a>
+                    </div>
+
+                    {/* Done / Close Button */}
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsModalOpen(false)}
+                        className="w-full py-3 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-xs transition-colors"
+                      >
+                        Done &amp; Return to Event
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )
               )}
             </motion.div>
           </div>

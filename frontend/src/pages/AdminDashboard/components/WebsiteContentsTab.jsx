@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Image as ImageIcon,
   UploadCloud,
@@ -14,6 +14,7 @@ import {
   AlertCircle,
   X,
   HardDrive,
+  Send,
 } from "lucide-react";
 import { api } from "../../../services/api.js";
 import {
@@ -21,7 +22,7 @@ import {
   ALLOWED_LOGO_ACCEPT,
   validateUploadFile,
 } from "../../../utils/fileValidation.js";
-import { isValidEmail } from "../../../utils/formValidation.js";
+import { isValidEmail, isValidHttpUrl } from "../../../utils/formValidation.js";
 
 export function WebsiteContentsTab({
   branding,
@@ -46,9 +47,36 @@ export function WebsiteContentsTab({
   });
   const [creatingAdmin, setCreatingAdmin] = useState(false);
 
-  // Compact optional SMTP drawer
+  // Compact optional SMTP drawer & Email Diagnostics
   const [showSmtp, setShowSmtp] = useState(false);
   const [savingEmail, setSavingEmail] = useState(false);
+  const [emailHealth, setEmailHealth] = useState(null);
+  const [checkingEmail, setCheckingEmail] = useState(false);
+  const [testEmailTo, setTestEmailTo] = useState(emailSettings.smtpUser || branding.contactEmail || "");
+  const [testingEmail, setTestingEmail] = useState(false);
+  const [testEmailResult, setTestEmailResult] = useState(null);
+
+  const checkEmailHealth = async () => {
+    try {
+      setCheckingEmail(true);
+      const res = await api.content.getEmailStatus();
+      setEmailHealth(res);
+    } catch (err) {
+      setEmailHealth({
+        connected: false,
+        configured: true,
+        mode: "smtp_error",
+        userMessage: err.message || "Unable to verify SMTP server status.",
+        hint: err.hint || "",
+      });
+    } finally {
+      setCheckingEmail(false);
+    }
+  };
+
+  useEffect(() => {
+    checkEmailHealth();
+  }, []);
 
   const handleImageUpload = async (file, type) => {
     if (!file) return;
@@ -164,14 +192,102 @@ export function WebsiteContentsTab({
     e.preventDefault();
     setErrorMessage(null);
     setSaveMessage(null);
+    setTestEmailResult(null);
+
+    const smtpUser = String(emailSettings.smtpUser || "").trim();
+    const smtpPass = String(emailSettings.smtpPass || "").replace(/\s+/g, "");
+    const smtpHost = String(emailSettings.smtpHost || (smtpUser ? "smtp.gmail.com" : "")).trim();
+    const rawPort = emailSettings.smtpPort || 587;
+    const portNum = Number(rawPort);
+
+    if (smtpUser && !isValidEmail(smtpUser)) {
+      setErrorMessage("Sender Email (Gmail / SMTP User) must be a valid email address.");
+      return;
+    }
+    if (smtpUser && !smtpPass && !emailSettings.hasSmtpPass) {
+      setErrorMessage(
+        "Please enter your 16-character Google App Password (normal Gmail passwords are rejected by Google SMTP)."
+      );
+      return;
+    }
+    if (smtpPass && !smtpUser) {
+      setErrorMessage("Please enter a valid Sender Email along with the SMTP password.");
+      return;
+    }
+    if ((smtpUser || smtpPass) && (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535)) {
+      setErrorMessage("SMTP Port must be a valid port number (e.g. 587 for TLS or 465 for SSL).");
+      return;
+    }
+    if (emailSettings.googleDriveScriptUrl && !isValidHttpUrl(emailSettings.googleDriveScriptUrl)) {
+      setErrorMessage("Google Apps Script Web App URL must start with https:// or http://.");
+      return;
+    }
+
     try {
       setSavingEmail(true);
-      await api.content.update("email_settings", emailSettings);
-      setSaveMessage("Automated event ticket email settings saved.");
+      const res = await api.content.update("email_settings", {
+        ...emailSettings,
+        smtpUser,
+        smtpPass,
+        smtpHost,
+        smtpPort: portNum,
+      });
+      if (res.data) {
+        setEmailSettings((prev) => ({ ...prev, ...res.data, smtpPass: "" }));
+      }
+      if (res.emailStatus) {
+        setEmailHealth(res.emailStatus);
+        if (res.emailStatus.configured && !res.emailStatus.connected) {
+          setErrorMessage(
+            `${res.emailStatus.userMessage}${res.emailStatus.hint ? ` — ${res.emailStatus.hint}` : ""}`
+          );
+          return;
+        }
+      }
+      setSaveMessage(res.message || "Automated event ticket email & Drive settings saved.");
     } catch (err) {
-      setErrorMessage(err.message || "Failed to save email settings");
+      setErrorMessage(err.hint ? `${err.message} — ${err.hint}` : err.message || "Failed to save email settings");
     } finally {
       setSavingEmail(false);
+    }
+  };
+
+  const handleSendDiagnosticTestEmail = async () => {
+    setTestEmailResult(null);
+    const recipient = String(testEmailTo || emailSettings.smtpUser || "").trim();
+    if (!isValidEmail(recipient)) {
+      setTestEmailResult({
+        success: false,
+        message: "Enter a valid recipient email address to send a test email.",
+        hint: "Example: aces.kbtcoe@gmail.com or your own inbox.",
+      });
+      return;
+    }
+
+    try {
+      setTestingEmail(true);
+      const payload = {
+        to: recipient,
+        ...(emailSettings.smtpUser ? { smtpUser: emailSettings.smtpUser.trim() } : {}),
+        ...(emailSettings.smtpPass ? { smtpPass: emailSettings.smtpPass.replace(/\s+/g, "") } : {}),
+        ...(emailSettings.smtpHost ? { smtpHost: emailSettings.smtpHost.trim() } : {}),
+        ...(emailSettings.smtpPort ? { smtpPort: Number(emailSettings.smtpPort) } : {}),
+      };
+      const res = await api.content.sendTestEmail(payload);
+      setTestEmailResult({
+        success: true,
+        message: res.message || `Test email sent to ${recipient}`,
+        mode: res.mode,
+      });
+      checkEmailHealth();
+    } catch (err) {
+      setTestEmailResult({
+        success: false,
+        message: err.message || "Failed to send test email.",
+        hint: err.hint || "Verify your Gmail App Password (16 characters, 2FA enabled) and SMTP port (587 or 465).",
+      });
+    } finally {
+      setTestingEmail(false);
     }
   };
 
@@ -570,23 +686,88 @@ export function WebsiteContentsTab({
         <button
           type="button"
           onClick={() => setShowSmtp(!showSmtp)}
-          className="w-full p-4 flex items-center justify-between text-left hover:bg-white/5 transition-colors"
+          className="w-full p-4 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
         >
-          <span className="font-bold text-slate-300 flex items-center gap-2">
-            <Mail size={14} className="text-electric-cyan" />
-            <span>Email Sender (SMTP) &amp; Gmail Google Drive Payment Audit Storage</span>
+          <span className="font-bold text-slate-300 flex items-center gap-2 min-w-0">
+            <Mail size={14} className="text-electric-cyan flex-shrink-0" />
+            <span className="truncate">Email Sender (SMTP) &amp; Gmail Google Drive Payment Audit Storage</span>
           </span>
-          <ChevronDown
-            size={15}
-            className={`text-slate-400 transition-transform ${showSmtp ? "rotate-180" : ""}`}
-          />
+          <div className="flex items-center gap-2 flex-shrink-0">
+            {emailHealth && (
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
+                  emailHealth.mode === "smtp" && emailHealth.connected
+                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                    : emailHealth.mode === "logger"
+                    ? "bg-cyan-500/15 text-cyan-300 border-cyan-500/30"
+                    : "bg-rose-500/20 text-rose-300 border-rose-500/30"
+                }`}
+              >
+                {emailHealth.mode === "smtp" && emailHealth.connected
+                  ? "SMTP Connected"
+                  : emailHealth.mode === "logger"
+                  ? "Logger Mode"
+                  : "SMTP Error"}
+              </span>
+            )}
+            <ChevronDown
+              size={15}
+              className={`text-slate-400 transition-transform ${showSmtp ? "rotate-180" : ""}`}
+            />
+          </div>
         </button>
 
         {showSmtp && (
-          <form onSubmit={handleSaveEmailSettings} className="p-5 pt-2 border-t border-white/10 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-slate-400 block mb-1">Sender Email (Gmail)</label>
+          <form onSubmit={handleSaveEmailSettings} className="p-5 pt-3 border-t border-white/10 space-y-4">
+            {/* Live SMTP Health Diagnostic Banner */}
+            {emailHealth && (
+              <div
+                className={`p-3.5 rounded-2xl border space-y-1.5 ${
+                  emailHealth.mode === "smtp" && emailHealth.connected
+                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-200"
+                    : emailHealth.mode === "logger"
+                    ? "bg-cyan-500/10 border-cyan-500/30 text-cyan-100"
+                    : "bg-rose-500/15 border-rose-500/35 text-rose-200"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold flex items-center gap-1.5">
+                    {emailHealth.mode === "smtp" && emailHealth.connected ? (
+                      <>
+                        <CheckCircle2 size={14} className="text-emerald-400" />
+                        <span>Live SMTP Connected ({emailHealth.user} via {emailHealth.host}:{emailHealth.port})</span>
+                      </>
+                    ) : emailHealth.mode === "logger" ? (
+                      <>
+                        <AlertCircle size={14} className="text-cyan-400" />
+                        <span>No SMTP Password Configured (Emails Currently Logged to Console/File)</span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertCircle size={14} className="text-rose-400" />
+                        <span>Email Delivery Error: {emailHealth.userMessage || emailHealth.error}</span>
+                      </>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={checkEmailHealth}
+                    disabled={checkingEmail}
+                    className="px-2.5 py-1 rounded-lg bg-black/30 hover:bg-black/50 text-[10px] font-bold inline-flex items-center gap-1"
+                  >
+                    <RefreshCw size={11} className={checkingEmail ? "animate-spin" : ""} />
+                    <span>Verify</span>
+                  </button>
+                </div>
+                {emailHealth.hint && (
+                  <p className="text-[11px] opacity-90 leading-relaxed">{emailHealth.hint}</p>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="sm:col-span-2">
+                <label className="text-slate-400 block mb-1">Sender Email (Gmail / SMTP User)</label>
                 <input
                   type="email"
                   placeholder="aces.kbtcoe@gmail.com"
@@ -595,13 +776,38 @@ export function WebsiteContentsTab({
                   className="w-full px-3 py-2 bg-navy-950 border border-white/10 rounded-xl text-white"
                 />
               </div>
-              <div>
-                <label className="text-slate-400 block mb-1">Gmail App Password</label>
+              <div className="sm:col-span-2">
+                <label className="text-slate-400 block mb-1">
+                  Gmail App Password {emailSettings.hasSmtpPass && "(Saved — leave blank to keep)"}
+                </label>
                 <input
                   type="password"
+                  placeholder={emailSettings.hasSmtpPass ? "•••••••••••• (saved on server)" : "16-char Google App Password"}
                   value={emailSettings.smtpPass || ""}
                   onChange={(e) => setEmailSettings({ ...emailSettings, smtpPass: e.target.value })}
-                  className="w-full px-3 py-2 bg-navy-950 border border-white/10 rounded-xl text-white"
+                  className="w-full px-3 py-2 bg-navy-950 border border-white/10 rounded-xl text-white font-mono"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="text-slate-400 block mb-1">SMTP Host</label>
+                <input
+                  type="text"
+                  placeholder="smtp.gmail.com"
+                  value={emailSettings.smtpHost || ""}
+                  onChange={(e) => setEmailSettings({ ...emailSettings, smtpHost: e.target.value })}
+                  className="w-full px-3 py-2 bg-navy-950 border border-white/10 rounded-xl text-white font-mono"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="text-slate-400 block mb-1">SMTP Port</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={65535}
+                  placeholder="587"
+                  value={emailSettings.smtpPort || 587}
+                  onChange={(e) => setEmailSettings({ ...emailSettings, smtpPort: e.target.value })}
+                  className="w-full px-3 py-2 bg-navy-950 border border-white/10 rounded-xl text-white font-mono"
                 />
               </div>
             </div>
@@ -632,10 +838,12 @@ export function WebsiteContentsTab({
                   />
                 </div>
                 <div>
-                  <label className="text-slate-300 block mb-1">Webhook Secret Token</label>
+                  <label className="text-slate-300 block mb-1">
+                    Webhook Secret Token {emailSettings.hasDriveSecret && "(Saved)"}
+                  </label>
                   <input
                     type="password"
-                    placeholder="Optional secret"
+                    placeholder={emailSettings.hasDriveSecret ? "Saved (leave blank to keep)" : "Optional secret"}
                     value={emailSettings.googleDriveWebhookSecret || ""}
                     onChange={(e) =>
                       setEmailSettings({ ...emailSettings, googleDriveWebhookSecret: e.target.value })
@@ -659,13 +867,57 @@ export function WebsiteContentsTab({
               </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={savingEmail}
-              className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold"
-            >
-              {savingEmail ? "Saving..." : "Update Email & Drive Audit Settings"}
-            </button>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="submit"
+                disabled={savingEmail}
+                className="px-5 py-2.5 rounded-xl bg-electric-blue hover:bg-blue-600 text-white font-bold shadow-lg shadow-blue-500/20"
+              >
+                {savingEmail ? "Verifying & Saving..." : "Save & Verify Email Settings"}
+              </button>
+            </div>
+
+            {/* Interactive Diagnostic Test Email Tool */}
+            <div className="p-3.5 rounded-2xl bg-navy-950 border border-white/10 space-y-2.5">
+              <span className="font-bold text-white block">Send Live Diagnostic Test Email</span>
+              <p className="text-[11px] text-slate-400">
+                Verify real SMTP delivery and see detailed error diagnosis if mail fails to send.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="email"
+                  placeholder="Recipient inbox (e.g. your.email@gmail.com)"
+                  value={testEmailTo}
+                  onChange={(e) => setTestEmailTo(e.target.value)}
+                  className="flex-1 px-3 py-2 bg-navy-900 border border-white/10 rounded-xl text-white"
+                />
+                <button
+                  type="button"
+                  onClick={handleSendDiagnosticTestEmail}
+                  disabled={testingEmail}
+                  className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold inline-flex items-center justify-center gap-1.5"
+                >
+                  <Send size={13} />
+                  <span>{testingEmail ? "Sending..." : "Send Test Email"}</span>
+                </button>
+              </div>
+
+              {testEmailResult && (
+                <div
+                  className={`p-3 rounded-xl border text-[11px] space-y-1 ${
+                    testEmailResult.success
+                      ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-200"
+                      : "bg-rose-500/15 border-rose-500/30 text-rose-200"
+                  }`}
+                >
+                  <div className="font-bold flex items-center gap-1.5">
+                    {testEmailResult.success ? <CheckCircle2 size={13} /> : <AlertCircle size={13} />}
+                    <span>{testEmailResult.message}</span>
+                  </div>
+                  {testEmailResult.hint && <p className="opacity-90 pl-5">{testEmailResult.hint}</p>}
+                </div>
+              )}
+            </div>
           </form>
         )}
       </div>

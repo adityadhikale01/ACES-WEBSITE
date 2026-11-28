@@ -10,6 +10,7 @@ export const ContactPage = () => {
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
+  const [emailWarning, setEmailWarning] = useState(null);
   const [error, setError] = useState(null);
 
   const [contactInfo, setContactInfo] = useState({
@@ -40,6 +41,7 @@ export const ContactPage = () => {
     e.preventDefault();
     setError(null);
     setSuccessMsg("");
+    setEmailWarning(null);
 
     const trimmedName = name.trim();
     const trimmedEmail = email.trim();
@@ -68,10 +70,18 @@ export const ContactPage = () => {
         message: trimmedMessage,
       });
       if (res.success) {
-        setSuccessMsg(
-          res.message ||
-            "Thank you! Your message has been logged and emailed to the ACES President."
-        );
+        if (res.emailDelivered === false) {
+          setSuccessMsg("Your message was recorded in the ACES club inbox.");
+          setEmailWarning({
+            message: res.emailError || "Email notification to the ACES President could not be sent.",
+            hint: res.emailHint || "Superadmin can check Email Sender (SMTP) settings to enable live mail alerts.",
+          });
+        } else {
+          setSuccessMsg(
+            res.message ||
+              "Thank you! Your message has been logged and emailed to the ACES President."
+          );
+        }
         setName("");
         setEmail("");
         setSubject("");
@@ -164,9 +174,21 @@ export const ContactPage = () => {
               </p>
 
               {successMsg && (
-                <div className="p-4 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs mb-6 flex items-start gap-2.5">
+                <div className="p-4 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs mb-4 flex items-start gap-2.5">
                   <CheckCircle2 size={16} className="shrink-0 mt-0.5" />
                   <span>{successMsg}</span>
+                </div>
+              )}
+
+              {emailWarning && (
+                <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-200 text-xs mb-6 space-y-1">
+                  <div className="flex items-start gap-2 font-bold text-amber-300">
+                    <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                    <span>Email Delivery Issue: {emailWarning.message}</span>
+                  </div>
+                  {emailWarning.hint && (
+                    <p className="text-[11px] text-amber-200/80 pl-6">{emailWarning.hint}</p>
+                  )}
                 </div>
               )}
 

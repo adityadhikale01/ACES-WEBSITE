@@ -66,10 +66,19 @@ export const submitContact = async (req, res, next) => {
     message,
   }).catch((err) => ({ success: false, error: err.message }));
 
+  const emailDelivered = Boolean(emailResult?.success);
+  const emailError = emailDelivered ? null : (emailResult?.userMessage || emailResult?.error || 'Email service failed');
+  const emailHint = emailDelivered ? null : (emailResult?.hint || null);
+
   res.status(201).json({
     success: true,
-    message: `Thank you! Your message has been sent directly to the ACES President (${presidentEmail}).`,
-    emailDelivered: Boolean(emailResult?.success),
+    message: emailDelivered
+      ? `Thank you! Your message has been sent directly to the ACES President (${presidentEmail}).`
+      : `Your message has been saved, however email notification to ${presidentEmail} failed: ${emailError}`,
+    emailDelivered,
+    emailMode: emailResult?.mode || null,
+    emailError,
+    emailHint,
     notifiedEmail: presidentEmail,
     data: { id: savedMessage._id },
   });

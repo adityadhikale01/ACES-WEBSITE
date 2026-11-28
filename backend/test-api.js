@@ -676,6 +676,184 @@ async function runTests() {
     });
     assert(badContactRes.status === 400, 'Joi rejects malformed visitor contact message (400)');
 
+    // 21. Paid Event Verified-Only Seat Count, Device Pass Status, Unverified Scan Guard & Email Diagnostics
+    const countTestEvRes = await fetch(`${baseUrl}/api/v1/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({
+        title: `Verified Seat Count & Flow Test ${Date.now()}`,
+        description: 'Ensures paid event counts only verified registrations and enforces payment verification before check-in.',
+        category: 'HACKATHON',
+        startDate: new Date(Date.now() + 86400000 * 5).toISOString(),
+        venue: 'KBTCOE Hall',
+        isPaid: true,
+        fee: 10000,
+        capacity: 10,
+      }),
+    });
+    const countTestEvData = await countTestEvRes.json();
+    const countEvId = countTestEvData.event?._id;
+    assert(countTestEvRes.status === 201 && !!countEvId, 'Paid flow test event created cleanly');
+
+    // Paid attempt without UTR or file is rejected cleanly (400)
+    const missingProofPaidRes = await fetch(`${baseUrl}/api/v1/registrations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventId: countEvId,
+        fullName: 'Missing Proof Student',
+        email: `noproof-${Date.now()}@kbtcoe.in`,
+        phone: '9876543211',
+      }),
+    });
+    assert(missingProofPaidRes.status === 400, 'Paid event rejects registration without UTR or payment proof (400)');
+
+    // Register Student A (Pending payment proof) -> count MUST stay 0!
+    const paidStuAEmail = `stua-${Date.now()}@kbtcoe.in`;
+    const regStuARes = await fetch(`${baseUrl}/api/v1/registrations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventId: countEvId,
+        fullName: 'Student Alpha',
+        email: paidStuAEmail,
+        phone: '9876500001',
+        utrReference: '411111111111',
+      }),
+    });
+    const regStuAData = await regStuARes.json();
+    const stuATicket = regStuAData.ticketId;
+
+    const evCheckBeforeVerify = await fetch(`${baseUrl}/api/v1/events/${countEvId}`);
+    const evCheckBeforeData = await evCheckBeforeVerify.json();
+    assert(
+      regStuARes.status === 201 && evCheckBeforeData.event?.registeredCount === 0,
+      'Pending paid registration does NOT inflate confirmed event participant count (remains 0)'
+    );
+
+    // Register Student B (left pending)
+    const regStuBEmail = `stub-${Date.now()}@kbtcoe.in`;
+    const regStuBRes = await fetch(`${baseUrl}/api/v1/registrations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventId: countEvId,
+        fullName: 'Student Beta',
+        email: regStuBEmail,
+        phone: '9876500002',
+        utrReference: '422222222222',
+      }),
+    });
+    const regStuBData = await regStuBRes.json();
+
+    // Unverified paid ticket MUST NOT pass QR scan check-in
+    const unverifiedScanRes = await fetch(`${baseUrl}/api/v1/registrations/scan-checkin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ ticketId: stuATicket, eventId: countEvId }),
+    });
+    assert(unverifiedScanRes.status === 400, 'QR Scanner rejects unverified paid registration before admin approval (400)');
+
+    // Device status lookup shows PROOF_SUBMITTED before approval
+    const devStatusPendingRes = await fetch(
+      `${baseUrl}/api/v1/registrations/status?eventId=${countEvId}&ticketId=${stuATicket}`
+    );
+    const devStatusPendingData = await devStatusPendingRes.json();
+    assert(
+      devStatusPendingRes.status === 200 &&
+        devStatusPendingData.registered === true &&
+        devStatusPendingData.registration?.paymentStatus === 'PROOF_SUBMITTED',
+      'Public device status endpoint accurately reports PROOF_SUBMITTED before confirmation'
+    );
+
+    // Fetch payments queue for countEvId
+    const countPayQRes = await fetch(`${baseUrl}/api/v1/payments/admin/all?eventId=${countEvId}`, {
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+    const countPayQData = await countPayQRes.json();
+    const stuAPayId = countPayQData.payments?.find((p) => p.utrNumber === '411111111111')?._id;
+    const stuBPayId = countPayQData.payments?.find((p) => p.utrNumber === '422222222222')?._id;
+
+    // Admin verifies Student A & rejects Student B
+    await fetch(`${baseUrl}/api/v1/payments/admin/${stuAPayId}/verify`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ status: 'VERIFIED' }),
+    });
+    await fetch(`${baseUrl}/api/v1/payments/admin/${stuBPayId}/verify`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ status: 'REJECTED', rejectionReason: 'Invalid UTR screenshot' }),
+    });
+
+    const evCheckAfterVerify = await fetch(`${baseUrl}/api/v1/events/${countEvId}`);
+    const evCheckAfterData = await evCheckAfterVerify.json();
+    assert(
+      evCheckAfterData.event?.registeredCount === 1,
+      'Paid event participant count counts strictly verified registrations (1 verified of 2 submitted)'
+    );
+
+    const devStatusVerifiedRes = await fetch(
+      `${baseUrl}/api/v1/registrations/status?eventId=${countEvId}&ticketId=${stuATicket}`
+    );
+    const devStatusVerifiedData = await devStatusVerifiedRes.json();
+    assert(
+      devStatusVerifiedRes.status === 200 && devStatusVerifiedData.registration?.paymentStatus === 'VERIFIED',
+      'Public device status updates live to VERIFIED after admin confirmation'
+    );
+
+    // Student B can re-submit corrected proof after REJECTED status
+    const retryStuBRes = await fetch(`${baseUrl}/api/v1/registrations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventId: countEvId,
+        fullName: 'Student Beta',
+        email: regStuBEmail,
+        phone: '9876500002',
+        utrReference: '433333333333',
+      }),
+    });
+    const retryStuBData = await retryStuBRes.json();
+    assert(
+      retryStuBRes.status === 200 &&
+        retryStuBData.resubmitted === true &&
+        retryStuBData.registration?.paymentStatus === 'PROOF_SUBMITTED',
+      'Rejected paid registrant can cleanly re-submit corrected payment proof'
+    );
+
+    await fetch(`${baseUrl}/api/v1/events/${countEvId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+
+    // 22. Email Config Validator & Diagnostic Status Endpoint
+    const emailStatusRes = await fetch(`${baseUrl}/api/v1/content/email-status`, {
+      headers: { Authorization: `Bearer ${superToken}` },
+    });
+    const emailStatusData = await emailStatusRes.json();
+    assert(
+      emailStatusRes.status === 200 && typeof emailStatusData.mode === 'string',
+      `Email health status endpoint reports active mode (${emailStatusData.mode})`
+    );
+
+    const badEmailCfgRes = await fetch(`${baseUrl}/api/v1/content/email_settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+      body: JSON.stringify({
+        data: {
+          smtpUser: 'aces.kbtcoe@gmail.com',
+          smtpPass: '',
+          clearSmtpPass: true,
+        },
+      }),
+    });
+    const badEmailCfgData = await badEmailCfgRes.json();
+    assert(
+      badEmailCfgRes.status === 400 && !!badEmailCfgData.message,
+      'Email validator rejects partial SMTP credentials (user without password) with clear explanation'
+    );
+
     console.log('\n======================================================');
     console.log(`🏁 TEST EXECUTION COMPLETE: ${passed} PASSED, ${failed} FAILED`);
     console.log('======================================================\n');

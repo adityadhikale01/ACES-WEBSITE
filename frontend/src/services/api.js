@@ -56,7 +56,11 @@ export async function request(endpoint, options = {}) {
 
   if (!response.ok) {
     const errorMsg = data.message || `Request failed with status ${response.status}`;
-    throw new Error(errorMsg);
+    const err = new Error(errorMsg);
+    if (data.hint) err.hint = data.hint;
+    if (data.code) err.code = data.code;
+    if (data.technicalError) err.technicalError = data.technicalError;
+    throw err;
   }
 
   return data;
@@ -102,6 +106,8 @@ export const api = {
         body: isForm ? body : JSON.stringify(body),
       });
     },
+    getDeviceStatus: (eventId, ticketId) =>
+      request(`/registrations/status?eventId=${encodeURIComponent(eventId)}&ticketId=${encodeURIComponent(ticketId)}`),
     getAttendees: (eventId) => request(`/registrations/event/${eventId}`),
     updateAttendance: (id, status) =>
       request(`/registrations/${id}/attendance`, { method: 'PATCH', body: JSON.stringify({ status }) }),
@@ -208,6 +214,7 @@ export const api = {
   // Website Contents CMS (Superadmin only)
   content: {
     get: (key) => request(`/content/${key}`),
+    getEmailStatus: () => request('/content/email-status'),
     update: (key, data) => request(`/content/${key}`, { method: 'PUT', body: JSON.stringify({ data }) }),
     uploadImage: (formData, type) =>
       request(`/content/upload-image${type ? `?type=${type}` : ''}`, { method: 'POST', body: formData }),

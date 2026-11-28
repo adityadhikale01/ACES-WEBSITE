@@ -1,7 +1,12 @@
 import SiteContent from './contentModel.js';
 import { AppError } from '../../utils/AppError.js';
 import { saveUploadedFile } from '../../utils/fileStorage.js';
-import { clearTransporterCache, sendTestEmail } from '../../utils/emailService.js';
+import {
+  clearTransporterCache,
+  sendTestEmail,
+  validateSmtpConfig,
+  verifyEmailService,
+} from '../../utils/emailService.js';
 
 const DEFAULT_BRANDING = {
   clubName: 'ACES KBTCOE',
@@ -53,6 +58,20 @@ export const getContentByKey = async (req, res) => {
     content = { key: 'branding', data: { ...DEFAULT_BRANDING, ...content.data } };
   } else if (key === 'contact_details') {
     content = { key: 'contact_details', data: { ...DEFAULT_CONTACT_DETAILS, ...content.data } };
+  } else if (key === 'email_settings') {
+    const raw = content.data || {};
+    content = {
+      key: 'email_settings',
+      data: {
+        ...raw,
+        smtpHost: raw.smtpHost || (raw.smtpUser ? 'smtp.gmail.com' : ''),
+        smtpPort: raw.smtpPort || 587,
+        hasSmtpPass: Boolean(raw.smtpPass),
+        hasDriveSecret: Boolean(raw.googleDriveWebhookSecret),
+        smtpPass: '',
+        googleDriveWebhookSecret: '',
+      },
+    };
   }
 
   res.status(200).json({
@@ -62,9 +81,46 @@ export const getContentByKey = async (req, res) => {
   });
 };
 
-export const updateContentByKey = async (req, res) => {
+export const getEmailServiceStatus = async (req, res) => {
+  const status = await verifyEmailService();
+  res.status(200).json({
+    success: true,
+    ...status,
+  });
+};
+
+export const updateContentByKey = async (req, res, next) => {
   const { key } = req.params;
-  const data = req.validatedBody?.data || req.body?.data || req.body;
+  let data = { ...(req.validatedBody?.data || req.body?.data || req.body) };
+  let emailStatus = null;
+
+  if (key === 'email_settings') {
+    const existingDoc = await SiteContent.findOne({ key: 'email_settings' });
+    const existingData = existingDoc?.data || {};
+
+    // Preserve stored secrets if UI submitted blank masked password fields
+    if (!data.smtpPass && existingData.smtpPass && !data.clearSmtpPass) {
+      data.smtpPass = existingData.smtpPass;
+    } else if (data.smtpPass) {
+      data.smtpPass = String(data.smtpPass).replace(/\s+/g, '');
+    }
+    delete data.hasSmtpPass;
+    delete data.clearSmtpPass;
+
+    if (!data.googleDriveWebhookSecret && existingData.googleDriveWebhookSecret) {
+      data.googleDriveWebhookSecret = existingData.googleDriveWebhookSecret;
+    }
+    delete data.hasDriveSecret;
+
+    if (!data.smtpHost && data.smtpUser) {
+      data.smtpHost = 'smtp.gmail.com';
+    }
+
+    const smtpCheck = validateSmtpConfig(data);
+    if (!smtpCheck.valid) {
+      return next(new AppError(`${smtpCheck.message} ${smtpCheck.hint || ''}`.trim(), 400));
+    }
+  }
 
   const content = await SiteContent.findOneAndUpdate(
     { key },
@@ -93,35 +149,83 @@ export const updateContentByKey = async (req, res) => {
 
   if (key === 'email_settings') {
     clearTransporterCache();
+    emailStatus = await verifyEmailService();
   }
+
+  const safeResponseData =
+    key === 'email_settings'
+      ? {
+          ...content.data,
+          hasSmtpPass: Boolean(content.data?.smtpPass),
+          hasDriveSecret: Boolean(content.data?.googleDriveWebhookSecret),
+          smtpPass: '',
+          googleDriveWebhookSecret: '',
+        }
+      : content.data;
 
   res.status(200).json({
     success: true,
-    message: `Content for ${key} updated successfully`,
-    data: content.data,
+    message:
+      key === 'email_settings'
+        ? emailStatus?.configured && !emailStatus?.connected
+          ? `Settings saved, but SMTP verification failed: ${emailStatus.userMessage}`
+          : emailStatus?.mode === 'smtp'
+          ? 'Email settings saved & live SMTP connection verified!'
+          : 'Settings saved cleanly (currently running in development logger mode).'
+        : `Content for ${key} updated successfully`,
+    data: safeResponseData,
+    ...(emailStatus ? { emailStatus } : {}),
   });
 };
 
 export const sendTestEmailHandler = async (req, res, next) => {
-  const { to, recipient, customSubject, customMessage, message } = req.validatedBody || req.body;
-  const targetEmail = to || recipient;
+  const {
+    to,
+    recipient,
+    customSubject,
+    customMessage,
+    message,
+    smtpHost,
+    smtpPort,
+    smtpUser,
+    smtpPass,
+    emailFrom,
+  } = req.validatedBody || req.body;
+  const targetEmail = (to || recipient || '').trim();
   if (!targetEmail) {
     return next(new AppError('Recipient email address (to) is required', 400));
   }
+
+  const overrideProvided = smtpUser || smtpPass || smtpHost;
+  const configOverride = overrideProvided
+    ? { smtpHost, smtpPort, smtpUser, smtpPass, emailFrom }
+    : null;
 
   try {
     const result = await sendTestEmail({
       to: targetEmail,
       customSubject,
       customMessage: customMessage || message,
+      ...(configOverride ? { configOverride } : {}),
     });
+
     if (!result.success) {
-      return next(new AppError(result.error || 'Failed to send test email. Check your SMTP settings.', 500));
+      return res.status(400).json({
+        success: false,
+        code: result.code || 'EMAIL_DELIVERY_FAILED',
+        message: result.userMessage || result.error || 'Failed to send test email.',
+        hint: result.hint || 'Verify Sender Email and Google App Password in Email Sender (SMTP) settings.',
+        technicalError: result.rawError || result.error,
+      });
     }
 
     res.status(200).json({
       success: true,
-      message: `Test email sent successfully to ${targetEmail}`,
+      mode: result.mode,
+      message:
+        result.mode === 'smtp'
+          ? `Live test email delivered successfully to ${targetEmail}!`
+          : `Test email logged in development logger mode (SMTP credentials are not yet configured).`,
       info: result.info,
     });
   } catch (err) {

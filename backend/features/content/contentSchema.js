@@ -8,7 +8,12 @@ export const updateContentSchema = Joi.object({
     contactEmail: emailField,
     presidentEmail: emailField,
     email: emailField,
+    smtpHost: Joi.string().trim().max(160).allow('', null),
+    smtpPort: Joi.alternatives().try(Joi.number().integer().min(1).max(65535), Joi.string().trim().allow('', null)),
     smtpUser: emailField,
+    smtpPass: Joi.string().max(250).allow('', null),
+    emailFrom: Joi.string().trim().max(200).allow('', null),
+    replyTo: emailField,
     googleDriveScriptUrl: optionalHttpUrl,
     googleDriveFolderId: Joi.string().trim().max(150).allow('', null),
     googleDriveWebhookSecret: Joi.string().trim().max(150).allow('', null),
@@ -27,4 +32,12 @@ export const sendTestEmailSchema = Joi.object({
   customSubject: Joi.string().trim().max(200).allow('', null),
   customMessage: Joi.string().trim().max(5000).allow('', null),
   message: Joi.string().trim().max(5000).allow('', null),
-}).or('to', 'recipient');
+  smtpHost: Joi.string().trim().max(160).allow('', null),
+  smtpPort: Joi.alternatives().try(Joi.number().integer().min(1).max(65535), Joi.string().trim().allow('', null)),
+  smtpUser: emailField,
+  smtpPass: Joi.string().max(250).allow('', null),
+  emailFrom: Joi.string().trim().max(200).allow('', null),
+}).or('to', 'recipient').messages({
+  'string.email': 'Please enter a valid recipient test email address.',
+  'object.missing': 'Recipient email address (to) is required to run the test.',
+});

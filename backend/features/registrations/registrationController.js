@@ -5,6 +5,7 @@ import { saveUploadedFile } from '../../utils/fileStorage.js';
 import { AppError } from '../../utils/AppError.js';
 import { sendFreeEventRegistrationEmail } from '../../utils/emailService.js';
 import { uploadAuditFileToGmailDrive } from '../../utils/googleDriveService.js';
+import { recalculateEventConfirmedCount } from '../../utils/eventCount.js';
 
 export const registerForEvent = async (req, res, next) => {
   const body = req.validatedBody || req.body || {};
@@ -44,9 +45,6 @@ export const registerForEvent = async (req, res, next) => {
   if (event.registrationDeadline && new Date(event.registrationDeadline) < new Date()) {
     return next(new AppError('The registration deadline for this event has passed.', 400));
   }
-  if (event.capacity && event.capacity > 0 && (event.registeredCount || 0) >= event.capacity) {
-    return next(new AppError('Registration seats are full for this event.', 400));
-  }
 
   // Determine user information
   const regName = fullName || name || req.user?.fullName || req.user?.name;
@@ -64,7 +62,7 @@ export const registerForEvent = async (req, res, next) => {
     return next(new AppError('Email address is required', 400));
   }
 
-  // Parse group members if provided
+  // Parse and clean group members if provided
   let parsedGroupMembers = [];
   if (body.groupMembers) {
     if (typeof body.groupMembers === 'string') {
@@ -77,30 +75,116 @@ export const registerForEvent = async (req, res, next) => {
       parsedGroupMembers = body.groupMembers;
     }
   }
+  parsedGroupMembers = (Array.isArray(parsedGroupMembers) ? parsedGroupMembers : [])
+    .filter((m) => m && (m.name?.trim() || m.email?.trim() || m.phone?.trim() || m.prn?.trim()))
+    .map((m) => ({
+      name: (m.name || '').trim(),
+      email: (m.email || '').trim().toLowerCase(),
+      phone: (m.phone || '').trim(),
+      prn: (m.prn || '').trim(),
+      role: m.role || 'Member',
+    }));
 
-  // Check existing registration
+  const isGroup = Boolean(isGroupRegistration === true || isGroupRegistration === 'true' || parsedGroupMembers.length > 0);
+  if (isGroup && event.isGroupEvent && !(groupName && groupName.trim())) {
+    return next(new AppError('Team / Group name is required for group events.', 400));
+  }
+  for (let i = 0; i < parsedGroupMembers.length; i++) {
+    if (!parsedGroupMembers[i].name || parsedGroupMembers[i].name.length < 2) {
+      return next(new AppError(`Co-participant #${i + 2} full name (at least 2 characters) is required.`, 400));
+    }
+  }
+
+  const isPaid = Boolean(event.isPaid);
+  const fee = event.fee || event.feeAmountInPaise || 0;
+  const utr = (utrReference || utrNumber || '').trim();
+  const whatsappGroupUrl =
+    event.whatsappGroupUrl || event.whatsappLink || 'https://chat.whatsapp.com/ACES-KBTCOE-Events';
+
+  // Check existing registration first so already-registered users don't fail on capacity check
   const duplicateQuery = {
     eventId,
-    status: { $in: ['REGISTERED', 'WAITLISTED', 'ATTENDED'] },
+    status: { $in: ['REGISTERED', 'CONFIRMED', 'WAITLISTED', 'ATTENDED'] },
     $or: [{ email: regEmail }, ...(userId ? [{ userId }] : [])],
   };
 
   const existing = await Registration.findOne(duplicateQuery);
   if (existing) {
-    const whatsappLink = event.whatsappGroupUrl || event.whatsappLink || 'https://chat.whatsapp.com/ACES-KBTCOE-Events';
+    // If existing registration had its payment REJECTED and user is submitting fresh proof, allow re-submission
+    if (isPaid && existing.paymentStatus === 'REJECTED' && (utr || req.file)) {
+      const eventCode = (event.eventCode || event.slug || 'EVT').toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      const retryReceiptBuffer = req.file?.buffer && req.file.buffer.length <= 12 * 1024 * 1024 ? req.file.buffer : null;
+      const retryReceiptMime = req.file?.mimetype || 'image/png';
+      let retryScreenshotUrl = existing.paymentScreenshotUrl || '';
+
+      if (req.file) {
+        try {
+          retryScreenshotUrl = await saveUploadedFile(req.file, 'payments', `${eventCode}_${existing.ticketId}_retry`);
+        } catch (err) {
+          console.warn('Retry screenshot upload warning:', err.message);
+        }
+      }
+
+      const proofDoc = await PaymentProof.create({
+        registrationId: existing._id,
+        eventId,
+        userId: userId || undefined,
+        amountInPaise: fee,
+        expectedAmount: fee,
+        utrNumber: utr || `UTR-RETRY-${existing.ticketId}`,
+        utrReference: utr || `UTR-RETRY-${existing.ticketId}`,
+        payerUpiId: payerUpiId || '',
+        receiptData: retryReceiptBuffer,
+        receiptMimeType: retryReceiptMime,
+        receiptUrl: retryScreenshotUrl,
+        verificationStatus: 'PENDING',
+        status: 'PENDING',
+      });
+
+      existing.paymentStatus = 'PROOF_SUBMITTED';
+      existing.status = 'WAITLISTED';
+      if (utr) existing.utrReference = utr;
+      if (retryScreenshotUrl) existing.paymentScreenshotUrl = retryScreenshotUrl;
+      existing.paymentSubmissionId = proofDoc._id;
+      await existing.save();
+
+      return res.status(200).json({
+        success: true,
+        resubmitted: true,
+        message: 'Updated payment proof submitted! Your official QR pass will be emailed after admin confirmation.',
+        registration: existing,
+        ticketId: existing.ticketId,
+        whatsappGroupUrl,
+      });
+    }
+
     return res.status(200).json({
       success: true,
       alreadyRegistered: true,
-      message: 'You are already registered for this event.',
+      message: isPaid && !['VERIFIED', 'PAYMENT_VERIFIED'].includes(existing.paymentStatus)
+        ? 'You have already registered with this email. Your payment verification is underway.'
+        : 'You are already registered for this event.',
       registration: existing,
       ticketId: existing.ticketId,
-      whatsappGroupUrl: whatsappLink,
+      whatsappGroupUrl,
     });
   }
 
-  const isPaid = Boolean(event.isPaid);
-  const fee = event.fee || event.feeAmountInPaise || 0;
-  const utr = utrReference || utrNumber || '';
+  // Enforce real-time seat capacity based strictly on confirmed (free / payment-verified) registrations
+  const liveConfirmedCount = await recalculateEventConfirmedCount(eventId);
+  if (event.capacity && event.capacity > 0 && liveConfirmedCount >= event.capacity) {
+    return next(new AppError('Registration seats are full for this event.', 400));
+  }
+
+  // For paid events, require UTR reference or payment receipt screenshot upfront
+  if (isPaid && !utr && !req.file) {
+    return next(
+      new AppError(
+        'For paid events, please provide your UPI Transaction Reference (UTR) or payment screenshot.',
+        400
+      )
+    );
+  }
 
   // Generate unique Ticket ID first so screenshot filename embeds event code & registration ticket
   const randomHex = Math.random().toString(36).substring(2, 7).toUpperCase();
@@ -149,18 +233,13 @@ export const registerForEvent = async (req, res, next) => {
     }
   }
 
-  // Initial registration status
+  // Initial registration status (paid stays WAITLISTED / uncounted until admin verifies)
   let initialStatus = 'REGISTERED';
   let initialPaymentStatus = 'FREE';
 
   if (isPaid) {
-    if (screenshotUrl || storedReceiptBuffer || utr) {
-      initialStatus = 'WAITLISTED';
-      initialPaymentStatus = 'PROOF_SUBMITTED';
-    } else {
-      initialStatus = 'WAITLISTED';
-      initialPaymentStatus = 'AWAITING_PAYMENT';
-    }
+    initialStatus = 'WAITLISTED';
+    initialPaymentStatus = 'PROOF_SUBMITTED';
   }
 
   const registration = await Registration.create({
@@ -176,8 +255,8 @@ export const registerForEvent = async (req, res, next) => {
     prnOrRoll: regPrn,
     phone: regPhone,
     college: regCollege,
-    isGroupRegistration: Boolean(isGroupRegistration || parsedGroupMembers.length > 0),
-    groupName: groupName || (isGroupRegistration ? `${regName}'s Team` : ''),
+    isGroupRegistration: isGroup,
+    groupName: groupName?.trim() || (isGroup ? `${regName}'s Team` : ''),
     groupMembers: parsedGroupMembers,
     paymentScreenshotUrl: screenshotUrl,
     paymentDriveUrl: driveMeta.driveUrl || '',
@@ -221,12 +300,11 @@ export const registerForEvent = async (req, res, next) => {
     }
   }
 
-  const whatsappGroupUrl = event.whatsappGroupUrl || event.whatsappLink || 'https://chat.whatsapp.com/ACES-KBTCOE-Events';
+  let confirmedCount = liveConfirmedCount;
+  let emailResult = null;
 
   if (!isPaid) {
-    await Event.findByIdAndUpdate(eventId, {
-      $inc: { registrationCount: 1, registeredCount: 1 },
-    });
+    confirmedCount = await recalculateEventConfirmedCount(eventId);
 
     const formattedDate = (event.startDate || event.eventDate)
       ? new Date(event.startDate || event.eventDate).toLocaleDateString('en-IN', {
@@ -238,7 +316,7 @@ export const registerForEvent = async (req, res, next) => {
       : 'Date to be announced';
 
     // Send confirmation pass email immediately for free event registration with rich event dossier
-    sendFreeEventRegistrationEmail({
+    emailResult = await sendFreeEventRegistrationEmail({
       to: regEmail,
       studentName: regName,
       eventTitle: event.title,
@@ -251,21 +329,93 @@ export const registerForEvent = async (req, res, next) => {
       venue: event.venue || 'Dept. of Computer Engineering, MVPS KBTCOE Nashik',
       whatsappGroupUrl,
       posterUrl: event.posterUrl || '',
-      isGroupRegistration: Boolean(isGroupRegistration || parsedGroupMembers.length > 0),
-      groupName: groupName || (isGroupRegistration ? `${regName}'s Team` : ''),
+      isGroupRegistration: isGroup,
+      groupName: groupName?.trim() || (isGroup ? `${regName}'s Team` : ''),
       groupMembers: parsedGroupMembers,
-    }).catch((err) => console.error('[FreeEventEmail Error]', err.message));
+    }).catch((err) => ({
+      success: false,
+      userMessage: err.message,
+      hint: 'Check email SMTP settings in Admin Panel -> Website Contents.',
+    }));
   }
+
+  const emailDelivered = !isPaid ? Boolean(emailResult?.success) : false;
+  const emailError = !isPaid && emailResult && !emailResult.success ? (emailResult.userMessage || emailResult.error) : null;
+  const emailHint = !isPaid && emailResult && !emailResult.success ? (emailResult.hint || null) : null;
 
   res.status(201).json({
     success: true,
     message: isPaid
-      ? (screenshotUrl || utr
-          ? 'Registration received with payment screenshot! Verification is underway.'
-          : 'Registration recorded. Please upload payment proof to confirm your slot.')
-      : 'Successfully registered for event!',
+      ? 'Registration and payment proof received! Your Event Entry Pass will be sent to your email after Admin verification.'
+      : emailError
+      ? `Registration confirmed! Save your QR pass below (confirmation email failed: ${emailError}).`
+      : 'Successfully registered for event! Your Event Pass QR has been sent to your email.',
     registration,
     ticketId,
+    whatsappGroupUrl,
+    confirmedCount,
+    emailDelivered: !isPaid ? emailDelivered : null,
+    emailError,
+    emailHint,
+  });
+};
+
+/**
+ * Public device pass/status lookup by (eventId, ticketId) stored locally on that browser/device.
+ * Keeps private student lists protected while letting registered devices display current Pass or Verification status.
+ */
+export const getRegistrationStatusByDevice = async (req, res, next) => {
+  const { eventId, ticketId } = req.query;
+  if (!eventId || !String(eventId).match(/^[0-9a-fA-F]{24}$/)) {
+    return next(new AppError('Valid eventId is required.', 400));
+  }
+  if (!ticketId || !String(ticketId).trim()) {
+    return next(new AppError('ticketId is required.', 400));
+  }
+
+  const normalizedTicket = String(ticketId).trim().toUpperCase();
+  const registration = await Registration.findOne({
+    eventId,
+    ticketId: normalizedTicket,
+    status: { $ne: 'CANCELLED' },
+  }).populate('eventId', 'title slug venue isPaid whatsappGroupUrl whatsappLink');
+
+  if (!registration) {
+    return res.status(200).json({
+      success: true,
+      registered: false,
+      registration: null,
+    });
+  }
+
+  let rejectionReason = '';
+  if (registration.paymentStatus === 'REJECTED') {
+    const latestProof = await PaymentProof.findOne({ registrationId: registration._id })
+      .sort({ createdAt: -1 })
+      .select('rejectionReason');
+    rejectionReason = latestProof?.rejectionReason || 'Payment proof was rejected by coordinator.';
+  }
+
+  const ev = registration.eventId;
+  const whatsappGroupUrl =
+    ev?.whatsappGroupUrl || ev?.whatsappLink || 'https://chat.whatsapp.com/ACES-KBTCOE-Events';
+
+  return res.status(200).json({
+    success: true,
+    registered: true,
+    registration: {
+      _id: registration._id,
+      ticketId: registration.ticketId,
+      fullName: registration.fullName || registration.name,
+      email: registration.email,
+      status: registration.status,
+      paymentStatus: registration.paymentStatus,
+      isPaidEvent: Boolean(ev?.isPaid ?? registration.isPaidEvent),
+      groupName: registration.groupName || '',
+      attended: Boolean(registration.attended),
+      utrReference: registration.utrReference || '',
+      rejectionReason,
+    },
     whatsappGroupUrl,
   });
 };
@@ -294,9 +444,7 @@ export const cancelRegistration = async (req, res, next) => {
   registration.status = 'CANCELLED';
   await registration.save();
 
-  await Event.findByIdAndUpdate(registration.eventId, {
-    $inc: { registrationCount: -1, registeredCount: -1 },
-  });
+  await recalculateEventConfirmedCount(registration.eventId);
 
   res.status(200).json({
     success: true,
@@ -347,6 +495,18 @@ export const updateAttendance = async (req, res, next) => {
     return next(
       new AppError(
         `Attendance actions are locked because this event status is ${linkedEvent.status}.`,
+        400
+      )
+    );
+  }
+  if (existingReg.status === 'CANCELLED') {
+    return next(new AppError('Cannot update attendance for a cancelled registration.', 400));
+  }
+  const requiresPayment = Boolean(existingReg.isPaidEvent || linkedEvent?.isPaid);
+  if (requiresPayment && !['VERIFIED', 'PAYMENT_VERIFIED'].includes(existingReg.paymentStatus)) {
+    return next(
+      new AppError(
+        `Cannot mark attendance for ${existingReg.fullName || existingReg.name}: payment status is ${existingReg.paymentStatus}. Verify payment first.`,
         400
       )
     );
@@ -451,6 +611,25 @@ export const scanAttendanceCheckIn = async (req, res, next) => {
     return res.status(400).json({
       success: false,
       message: `Attendance scanning is locked because "${eventTitle}" is ${eventStatus}.`,
+      registration,
+      eventTitle,
+    });
+  }
+
+  if (registration.status === 'CANCELLED') {
+    return res.status(400).json({
+      success: false,
+      message: `Registration for ${attendeeName} was cancelled and cannot check in.`,
+      registration,
+      eventTitle,
+    });
+  }
+
+  const requiresPayment = Boolean(registration.isPaidEvent || registration.eventId?.isPaid);
+  if (requiresPayment && !['VERIFIED', 'PAYMENT_VERIFIED'].includes(registration.paymentStatus)) {
+    return res.status(400).json({
+      success: false,
+      message: `Payment not confirmed for ${attendeeName} (${registration.paymentStatus}). Admin must verify payment before entry check-in.`,
       registration,
       eventTitle,
     });
