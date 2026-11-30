@@ -27,15 +27,15 @@ Complete every security step below **before** opening the production site to stu
    - Set `CLIENT_URL=https://your-production-domain.com` (exact origin, **no trailing slash**).
    - If using both `www` and apex domains, add both in `CORS_ORIGINS=https://aceskbtcoe.org,https://www.aceskbtcoe.org`.
 
-4. **Confirm Production Rate Limiting, Request Logging & Security Headers:**
+4. **Confirm Production Rate Limiting & Security Headers:**
    Built directly into [backend/server.js](backend/server.js):
    - `trust proxy` enabled (`1` hop) for Render/Railway/Nginx/Cloudflare.
    - `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`, `Permissions-Policy: camera=(self)` (required so Event Admin QR Scanner camera works), and `Strict-Transport-Security` on HTTPS.
-   - **Production HTTP Request Logging (`morgan`):** Active whenever `NODE_ENV !== 'test'`, logging every incoming request in structured `production` format (`:remote-addr - :method :url :status :res[content-length] - :response-time ms [:date[iso]]`) directly to `stdout` for Render, Railway, or `pm2 logs aces-website`.
    - Automatic rate limiting (disabled only when `NODE_ENV=test`) on `/api/v1/auth/login` (25 req / 15 min per IP), `/api/v1/registrations`, and `/api/v1/contact` (40 req / 15 min per IP).
+   - **No Production Morgan Logging:** `morgan` is configured strictly for local development (`devDependencies`) and is disabled when `NODE_ENV=production`.
 
 ### Required Production Dependencies
-- **Backend production dependencies (`backend/package.json`):** `bcryptjs`, `cloudinary`, `cookie-parser`, `cors`, `dotenv`, `express`, `joi`, `jsonwebtoken`, `mongoose`, `morgan`, `multer`, `nodemailer`, `qrcode`.
+- **Backend production dependencies (`backend/package.json`):** `bcryptjs`, `cloudinary`, `cookie-parser`, `cors`, `dotenv`, `express`, `joi`, `jsonwebtoken`, `mongoose`, `multer`, `nodemailer`, `qrcode`.
 - **Frontend production dependencies (`frontend/package.json`):** `framer-motion`, `html5-qrcode`, `lucide-react`, `react`, `react-dom`, `react-icons`, `react-router-dom`.
 
 ---
@@ -232,7 +232,7 @@ If hosting both frontend and backend together on an Ubuntu VPS or dedicated Node
 ## 4. Production Smoke Test Checklist (After Go-Live)
 
 Run through these checks on your live URL immediately after deployment:
-1. `GET https://<api-domain>/health` returns HTTP `200` with `"status": "healthy"` and `"database": "connected"`, and Morgan logs `GET /health 200` to server logs.
+1. `GET https://<api-domain>/health` returns HTTP `200` with `"status": "healthy"` and `"database": "connected"`.
 2. Open `/` on desktop and mobile viewport and confirm compact Hero header, Staff Coordinator + President cards, zero duplicate group photo on mobile, minimal About pillars, and Events Preview render cleanly.
 3. Submit a test message on `/contact` and confirm it arrives in the configured President email inbox.
 4. Log in at `/login` as `SUPER_ADMIN`:

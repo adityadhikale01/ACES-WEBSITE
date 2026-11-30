@@ -37,7 +37,7 @@ Built as a streamlined, production-ready club operations and event management pl
 ### Backend (`backend/`)
 - **Runtime & Framework:** Node.js (`v18+`) + Express 5 (ESM)
 - **Database & ODM:** MongoDB (`mongoose`)
-- **Request Logging:** **Morgan** (`morgan`) HTTP request logger active in both development (`dev` format) and production (`:remote-addr - :method :url :status :res[content-length] - :response-time ms [:date[iso]]`)
+- **Request Logging:** **Morgan** (`morgan`) HTTP request logger in local development only (disabled in production)
 - **Request Validation:** Joi schemas (`joi`) across all write routes + MongoDB `ObjectId` parameter checks + centralized Express error handling
 - **Security & Auth:** `bcryptjs`, `jsonwebtoken`, `cookie-parser`, `cors`, `dotenv`, `SUPER_ADMIN`/`ADMIN` RBAC guards, HTTP security headers, and sliding-window rate limiting on login/contact/registration routes
 - **Email, Uploads & QR Delivery:** `nodemailer` SMTP (with Admin ON/OFF switch, fast TCP port availability probe, and clean No-Email fallback mode), `multer` memory storage (`cloudinary` CDN or local `uploads/` fallback), automatic QR entry pass generation (`qrcode`), MongoDB binary proof backup, and independent Gmail Google Drive audit archiving (`backend/utils/googleDriveService.js`)

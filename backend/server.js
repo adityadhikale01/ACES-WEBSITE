@@ -4,7 +4,6 @@ dotenv.config();
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
-import morgan from 'morgan';
 import mongoose from 'mongoose';
 import fs from 'fs';
 import path from 'path';
@@ -70,13 +69,14 @@ app.use(cookieParser());
 app.use(express.json({ limit: '20mb' }));
 app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 
-morgan.format(
-  'production',
-  ':remote-addr - :method :url :status :res[content-length] - :response-time ms [:date[iso]]'
-);
-
-if (process.env.NODE_ENV !== 'test') {
-  app.use(morgan(isProduction ? 'production' : 'dev'));
+// Enable Morgan HTTP request logging only in local development (disabled in production)
+if (!isProduction && process.env.NODE_ENV !== 'test') {
+  try {
+    const { default: morgan } = await import('morgan');
+    app.use(morgan('dev'));
+  } catch {
+    // Morgan is a devDependency; skip cleanly if omitted
+  }
 }
 
 // Static folders for local media fallback
@@ -185,8 +185,8 @@ export const startServer = async () => {
     checkProductionSecurityWarnings();
     const server = app.listen(PORT, () => {
       console.log(`[ACES Server] Running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
-      if (process.env.NODE_ENV !== 'test') {
-        console.log(`[ACES Server] Morgan HTTP request logging active (${isProduction ? 'production' : 'dev'} format)`);
+      if (!isProduction && process.env.NODE_ENV !== 'test') {
+        console.log('[ACES Server] Morgan HTTP request logging active (dev format)');
       }
     });
 
