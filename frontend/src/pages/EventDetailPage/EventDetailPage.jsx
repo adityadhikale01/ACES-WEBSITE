@@ -27,7 +27,7 @@ import {
   KeyRound,
 } from 'lucide-react';
 import { FaWhatsapp } from 'react-icons/fa';
-import { api } from '../../services/api.js';
+import { api, resolveMediaUrl } from '../../services/api.js';
 import { useAuth } from '../../auth/authContext.jsx';
 import { validateUploadFile, ALLOWED_IMAGE_ACCEPT } from '../../utils/fileValidation.js';
 import { isValidEmail, isValidPhone } from '../../utils/formValidation.js';
@@ -139,8 +139,11 @@ export const EventDetailPage = () => {
       if (!slug) return;
       try {
         setLoading(true);
+        setError(null);
+        setEvent(null);
         setIsRegistered(false);
         setRegistrationData(null);
+        setAssignedTicketId('');
         setEmailWarning(null);
         const [res, emailStatusRes] = await Promise.all([
           api.events.getBySlug(slug),
@@ -389,6 +392,25 @@ export const EventDetailPage = () => {
     }
   };
 
+  const currentPaymentStatus =
+    registrationData?.paymentStatus || (event?.isPaid ? 'PROOF_SUBMITTED' : 'FREE');
+  const isPassVerified =
+    !event?.isPaid || ['VERIFIED', 'PAYMENT_VERIFIED'].includes(currentPaymentStatus);
+  const isPassRejected = Boolean(event?.isPaid && currentPaymentStatus === 'REJECTED');
+  const isPassPending = Boolean(isRegistered && event?.isPaid && !isPassVerified && !isPassRejected);
+  const activeTicketId = assignedTicketId || registrationData?.ticketId || '';
+
+  // Silently re-check pending payment status when the student returns to this browser tab.
+  // Keep all hooks unconditionally above any early return to satisfy React's Rules of Hooks.
+  useEffect(() => {
+    if (!isRegistered || !isPassPending || !event?._id || !activeTicketId) return;
+    const onFocus = () => {
+      syncDeviceRegistrationFromServer(event, activeTicketId);
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [isRegistered, isPassPending, event, activeTicketId]);
+
   if (loading) {
     return (
       <div className="pt-32 pb-20 min-h-screen flex items-center justify-center">
@@ -437,15 +459,11 @@ export const EventDetailPage = () => {
   const isSeatsFull = Boolean(event.capacity && event.capacity > 0 && confirmedCount >= event.capacity);
   const canRegister = event.status === 'PUBLISHED' && !isDeadlinePassed && !isSeatsFull;
   const upiId = event.paymentUpiId || event.upiId || 'aces.kbtcoe@upi';
-
-  const currentPaymentStatus =
-    registrationData?.paymentStatus || (event.isPaid ? 'PROOF_SUBMITTED' : 'FREE');
-  const isPassVerified =
-    !event.isPaid || ['VERIFIED', 'PAYMENT_VERIFIED'].includes(currentPaymentStatus);
-  const isPassRejected = Boolean(event.isPaid && currentPaymentStatus === 'REJECTED');
-  const isPassPending = Boolean(isRegistered && event.isPaid && !isPassVerified && !isPassRejected);
-  const activeTicketId = assignedTicketId || registrationData?.ticketId || '';
   const cacheExpiryText = formatCacheExpiryDate(registrationData?.expiresAt);
+  const posterSrc = resolveMediaUrl(event.posterUrl) || '/assets/aces-team.jpg';
+  const fullPosterHref = resolveMediaUrl(event.posterUrl);
+  const paymentQrSrc =
+    resolveMediaUrl(event.paymentQrUrl || event.upiQrCodeUrl) || '/assets/aces-logo.jpeg';
 
   const handleManualStatusRefresh = async () => {
     if (!event?._id || !activeTicketId) return;
@@ -457,16 +475,6 @@ export const EventDetailPage = () => {
     } catch {}
     setRefreshingStatus(false);
   };
-
-  // Silently re-check pending payment status when the student returns to this browser tab
-  useEffect(() => {
-    if (!isRegistered || !isPassPending || !event?._id || !activeTicketId) return;
-    const onFocus = () => {
-      syncDeviceRegistrationFromServer(event, activeTicketId);
-    };
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [isRegistered, isPassPending, event?._id, activeTicketId]);
 
   const handleDownloadQrPass = async () => {
     if (!activeTicketId) return;
@@ -555,7 +563,7 @@ export const EventDetailPage = () => {
             <div className="relative rounded-2xl sm:rounded-3xl overflow-hidden border border-white/10 bg-navy-950 group min-h-[240px] sm:min-h-[320px] max-h-[540px] sm:max-h-[620px] flex items-center justify-center">
               {/* Ambient Glow / Backdrop */}
               <img
-                src={event.posterUrl || '/assets/aces-team.jpg'}
+                src={posterSrc}
                 alt=""
                 aria-hidden="true"
                 className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-25 scale-110 pointer-events-none"
@@ -564,7 +572,7 @@ export const EventDetailPage = () => {
 
               {/* Main Adaptive Event Poster */}
               <img
-                src={event.posterUrl || '/assets/aces-team.jpg'}
+                src={posterSrc}
                 alt={event.title}
                 className="relative z-10 max-h-[600px] w-auto max-w-full object-contain rounded-2xl shadow-2xl transition-transform duration-500 group-hover:scale-[1.01]"
               />
@@ -589,9 +597,9 @@ export const EventDetailPage = () => {
                 )}
               </div>
 
-              {event.posterUrl && (
+              {fullPosterHref && (
                 <a
-                  href={event.posterUrl}
+                  href={fullPosterHref}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="absolute bottom-4 right-4 z-20 px-3 py-1.5 rounded-xl bg-navy-900/80 hover:bg-navy-800 text-white text-[11px] font-bold backdrop-blur-md border border-white/15 shadow-lg transition-all inline-flex items-center gap-1.5"
@@ -1215,7 +1223,7 @@ export const EventDetailPage = () => {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center p-4 rounded-2xl bg-navy-950 border border-white/10">
                         <div className="flex flex-col items-center justify-center p-3 bg-white rounded-xl text-center">
                           <img
-                            src={event.paymentQrUrl || event.upiQrCodeUrl || '/assets/aces-logo.jpeg'}
+                            src={paymentQrSrc}
                             alt="UPI QR Code"
                             className="w-36 h-36 object-contain"
                           />

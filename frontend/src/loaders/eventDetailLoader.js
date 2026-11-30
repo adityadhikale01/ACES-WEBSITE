@@ -3,8 +3,8 @@ import { api } from '../services/api.js';
 export async function eventDetailLoader({ params }) {
   try {
     const res = await api.events.getBySlug(params.slug);
-    return { event: res.event };
-  } catch {
-    throw new Response('Event Not Found', { status: 404 });
+    return { event: res?.event || null };
+  } catch (error) {
+    return { event: null, error: error?.message || 'Event not found' };
   }
 }
