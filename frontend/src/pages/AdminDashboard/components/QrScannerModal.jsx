@@ -9,6 +9,10 @@ import {
   CheckCircle2,
   AlertTriangle,
   XCircle,
+  CreditCard,
+  ShieldAlert,
+  ShieldCheck,
+  Eye,
 } from "lucide-react";
 import { Html5Qrcode } from "html5-qrcode";
 import { api } from "../../../services/api.js";
@@ -18,8 +22,10 @@ export function QrScannerModal({
   isOpen,
   onClose,
   events,
+  payments = [],
   initialEventId = "ALL",
   onCheckInSuccess,
+  onInspectPayment,
 }) {
   const [scannerMode, setScannerMode] = useState("camera"); // "camera" | "file" | "manual"
   const [scanningEventId, setScanningEventId] = useState(initialEventId);
@@ -58,6 +64,15 @@ export function QrScannerModal({
         gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
         osc.start();
         osc.stop(ctx.currentTime + 0.3);
+      } else if (type === "alert") {
+        // Double unmistakable alert chime for unverified / rejected payment scans
+        osc.frequency.setValueAtTime(620, ctx.currentTime);
+        osc.frequency.setValueAtTime(300, ctx.currentTime + 0.14);
+        osc.frequency.setValueAtTime(620, ctx.currentTime + 0.28);
+        gain.gain.setValueAtTime(0.3, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.45);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.45);
       } else {
         osc.frequency.setValueAtTime(220, ctx.currentTime);
         gain.gain.setValueAtTime(0.25, ctx.currentTime);
@@ -87,6 +102,8 @@ export function QrScannerModal({
             message: res.message || "Check-in confirmed!",
             attendee: res.registration,
             eventTitle: res.eventTitle,
+            paymentCheck: res.paymentCheck || null,
+            paymentAlert: Boolean(res.paymentAlert),
           });
           setSessionCheckIns((prev) => [
             {
@@ -95,6 +112,9 @@ export function QrScannerModal({
               name: res.registration.fullName || res.registration.name,
               prn: res.registration.prn || res.registration.prnOrRoll,
               eventTitle: res.eventTitle,
+              paymentStatusLabel: res.paymentCheck?.paymentStatusLabel || res.registration.paymentStatus || "OK",
+              isPaidEvent: Boolean(res.paymentCheck?.isPaidEvent),
+              paymentVerified: res.paymentCheck?.paymentVerified !== false,
               time: new Date().toLocaleTimeString(),
             },
             ...prev,
@@ -109,16 +129,22 @@ export function QrScannerModal({
             attendee: res.registration,
             eventTitle: res.eventTitle,
             checkedInAt: res.checkedInAt,
+            paymentCheck: res.paymentCheck || null,
+            paymentAlert: Boolean(res.paymentAlert),
           });
           setManualTicketCode("");
         }
       }
     } catch (err) {
-      playBeep("error");
+      playBeep(err.paymentAlert ? "alert" : "error");
       setScanFeedback({
         type: "error",
         message: err.message || "Registration not found for scanned ticket code.",
         code: raw,
+        attendee: err.registration || null,
+        eventTitle: err.eventTitle || "",
+        paymentCheck: err.paymentCheck || null,
+        paymentAlert: Boolean(err.paymentAlert),
       });
     } finally {
       setScanLoading(false);
@@ -450,11 +476,13 @@ export function QrScannerModal({
           </form>
         )}
 
-        {/* Scan Feedback Banner */}
+        {/* Scan Feedback Banner with Live Payment Verification Status & Alert */}
         {scanFeedback && (
           <div
-            className={`p-4 rounded-2xl border transition-all ${
-              scanFeedback.type === "success"
+            className={`p-4 rounded-2xl border transition-all space-y-3 ${
+              scanFeedback.paymentAlert
+                ? "bg-rose-950/85 border-2 border-rose-500 text-rose-100 shadow-lg shadow-rose-500/20"
+                : scanFeedback.type === "success"
                 ? "bg-emerald-950/60 border-emerald-500/50 text-emerald-200"
                 : scanFeedback.type === "warning"
                 ? "bg-amber-950/60 border-amber-500/50 text-amber-200"
@@ -463,7 +491,9 @@ export function QrScannerModal({
           >
             <div className="flex items-start gap-3">
               <div className="mt-0.5 flex-shrink-0">
-                {scanFeedback.type === "success" ? (
+                {scanFeedback.paymentAlert ? (
+                  <ShieldAlert size={22} className="text-rose-400 animate-pulse" />
+                ) : scanFeedback.type === "success" ? (
                   <CheckCircle2 size={20} className="text-emerald-400" />
                 ) : scanFeedback.type === "warning" ? (
                   <AlertTriangle size={20} className="text-amber-400" />
@@ -471,10 +501,46 @@ export function QrScannerModal({
                   <XCircle size={20} className="text-rose-400" />
                 )}
               </div>
-              <div className="flex-1 space-y-1 text-xs">
-                <div className="font-bold text-sm text-white">{scanFeedback.message}</div>
+              <div className="flex-1 space-y-2 text-xs min-w-0">
+                <div className="font-bold text-sm text-white break-words">{scanFeedback.message}</div>
+
+                {/* Live Payment Verification Status Pill */}
+                {scanFeedback.paymentCheck && (
+                  <div
+                    className={`p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
+                      scanFeedback.paymentCheck.paymentVerified
+                        ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                        : "bg-rose-500/20 border-rose-500/50 text-rose-100"
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 font-extrabold text-[11px] uppercase">
+                      {scanFeedback.paymentCheck.paymentVerified ? (
+                        <ShieldCheck size={14} className="text-emerald-400 shrink-0" />
+                      ) : (
+                        <CreditCard size={14} className="text-rose-300 shrink-0" />
+                      )}
+                      <span>
+                        {scanFeedback.paymentCheck.paymentVerified
+                          ? `OK: ${scanFeedback.paymentCheck.paymentStatusLabel}`
+                          : `PAYMENT ALERT: ${scanFeedback.paymentCheck.paymentStatusLabel}`}
+                      </span>
+                    </div>
+
+                    {scanFeedback.paymentCheck.isPaidEvent && (
+                      <div className="text-[11px] font-mono text-white flex flex-wrap items-center gap-2">
+                        <span>₹{scanFeedback.paymentCheck.amountRupees}</span>
+                        {scanFeedback.paymentCheck.utrReference && (
+                          <span className="text-cyan-300">
+                            UTR: {scanFeedback.paymentCheck.utrReference}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {scanFeedback.attendee && (
-                  <div className="space-y-0.5 pt-1 border-t border-white/10">
+                  <div className="space-y-1 pt-1.5 border-t border-white/10">
                     <div>
                       Participant:{" "}
                       <strong className="text-white">
@@ -484,12 +550,50 @@ export function QrScannerModal({
                         <span className="font-mono text-slate-300">({scanFeedback.attendee.prn})</span>
                       )}
                     </div>
-                    <div className="text-[11px] text-slate-300">
-                      Ticket: <span className="font-mono text-cyan-300 font-bold">{scanFeedback.attendee.ticketId}</span> •{" "}
-                      {scanFeedback.eventTitle}
+                    <div className="text-[11px] text-slate-300 flex flex-wrap gap-x-2">
+                      <span>
+                        Ticket:{" "}
+                        <span className="font-mono text-cyan-300 font-bold">
+                          {scanFeedback.attendee.ticketId}
+                        </span>
+                      </span>
+                      {scanFeedback.eventTitle && <span>• {scanFeedback.eventTitle}</span>}
                     </div>
+                    {scanFeedback.attendee.email && (
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {scanFeedback.attendee.email}
+                        {scanFeedback.attendee.phone ? ` • ${scanFeedback.attendee.phone}` : ""}
+                      </div>
+                    )}
                   </div>
                 )}
+
+                {/* Quick Admin Action if Payment Needs Verification */}
+                {scanFeedback.paymentAlert &&
+                  onInspectPayment &&
+                  (() => {
+                    const matchedPay = payments.find(
+                      (p) =>
+                        (scanFeedback.paymentCheck?.paymentSubmissionId &&
+                          p._id === scanFeedback.paymentCheck.paymentSubmissionId) ||
+                        p.registrationId?._id === scanFeedback.attendee?._id ||
+                        p.registrationId === scanFeedback.attendee?._id
+                    );
+                    if (!matchedPay) return null;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onInspectPayment(matchedPay);
+                        }}
+                        className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-bold text-[11px] transition-colors"
+                      >
+                        <Eye size={13} />
+                        <span>Inspect &amp; Verify Payment Now</span>
+                      </button>
+                    );
+                  })()}
               </div>
             </div>
           </div>
@@ -512,13 +616,18 @@ export function QrScannerModal({
               {sessionCheckIns.map((item, idx) => (
                 <div
                   key={idx}
-                  className="p-2 rounded-xl bg-navy-950 border border-white/5 flex items-center justify-between"
+                  className="p-2 rounded-xl bg-navy-950 border border-white/5 flex items-center justify-between gap-2"
                 >
-                  <div>
-                    <span className="font-bold text-white">{item.name}</span>
+                  <div className="min-w-0">
+                    <span className="font-bold text-white truncate">{item.name}</span>
                     <span className="font-mono text-slate-400 text-[10px] ml-2">{item.ticketId}</span>
                   </div>
-                  <span className="text-[10px] font-mono text-emerald-400 font-semibold">{item.time}</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[9px] font-bold uppercase">
+                      {item.isPaidEvent ? "PAID OK" : "FREE OK"}
+                    </span>
+                    <span className="text-[10px] font-mono text-emerald-400 font-semibold">{item.time}</span>
+                  </div>
                 </div>
               ))}
             </div>

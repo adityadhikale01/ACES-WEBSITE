@@ -1,8 +1,14 @@
 import { useEffect, useState } from "react";
-import { X, CheckCircle, XCircle, ExternalLink, Lock, AlertCircle, HardDrive } from "lucide-react";
+import { X, CheckCircle, XCircle, ExternalLink, Lock, AlertCircle, HardDrive, Mail } from "lucide-react";
 import { api, resolveMediaUrl } from "../../../services/api.js";
 
-export function PaymentInspectModal({ payment, readOnly = false, onClose, onDecisionSuccess }) {
+export function PaymentInspectModal({
+  payment,
+  readOnly = false,
+  emailStatus = null,
+  onClose,
+  onDecisionSuccess,
+}) {
   const [rejectionReason, setRejectionReason] = useState("");
   const [adminNote, setAdminNote] = useState("");
   const [loading, setLoading] = useState(false);
@@ -60,6 +66,7 @@ export function PaymentInspectModal({ payment, readOnly = false, onClose, onDeci
   const pStatus = payment.verificationStatus || payment.status || "PENDING";
   const verifierName =
     payment.adminDecisionBy || payment.verifiedBy?.fullName || payment.verifiedBy?.name || "";
+  const emailAvailable = Boolean(emailStatus?.available);
 
   const handleImageFallbackError = async () => {
     if (blobSrc || !payment?._id) {
@@ -75,7 +82,7 @@ export function PaymentInspectModal({ payment, readOnly = false, onClose, onDeci
     }
   };
 
-  const handleDecision = async (status) => {
+  const handleDecision = async (status, sendEmailFlag = false) => {
     setErrorMsg("");
     if (status === "REJECTED" && !rejectionReason.trim()) {
       setErrorMsg("Please enter a reason for rejecting this payment proof.");
@@ -85,6 +92,7 @@ export function PaymentInspectModal({ payment, readOnly = false, onClose, onDeci
       setLoading(true);
       const res = await api.payments.verifyProof(payment._id, {
         status,
+        sendEmail: Boolean(sendEmailFlag && emailAvailable),
         rejectionReason: rejectionReason.trim(),
         adminNotes: adminNote.trim(),
       });
@@ -280,26 +288,92 @@ export function PaymentInspectModal({ payment, readOnly = false, onClose, onDeci
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/10">
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => handleDecision("REJECTED")}
-                className="px-4 py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 hover:bg-rose-500/25 font-bold text-xs flex items-center gap-1.5"
-              >
-                <XCircle size={14} />
-                <span>Reject Payment</span>
-              </button>
+            {/* Email Delivery Mode Info Banner */}
+            <div
+              className={`p-3 rounded-2xl border text-[11px] flex items-start gap-2 ${
+                emailAvailable
+                  ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-200"
+                  : "bg-amber-500/10 border-amber-500/25 text-amber-200"
+              }`}
+            >
+              <Mail size={14} className="shrink-0 mt-0.5" />
+              <div>
+                {emailAvailable ? (
+                  <span>
+                    <strong>SMTP Email Ready:</strong> Choose <strong>Verify &amp; Email Pass</strong> or{" "}
+                    <strong>Verify Without Email</strong>. Both immediately unlock the participant&apos;s QR Entry Pass.
+                  </span>
+                ) : (
+                  <span>
+                    <strong>No-Email Mode Active:</strong> {emailStatus?.userMessage || "SMTP is OFF or port unavailable."}{" "}
+                    Email buttons are disabled — click <strong>Verify Without Email</strong> and the participant&apos;s QR pass will unlock right on the event page.
+                  </span>
+                )}
+              </div>
+            </div>
 
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => handleDecision("VERIFIED")}
-                className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs flex items-center gap-1.5 shadow-lg shadow-emerald-500/20"
-              >
-                <CheckCircle size={14} />
-                <span>{loading ? "Processing..." : "Verify & Email Pass"}</span>
-              </button>
+            <div className="space-y-3 pt-2 border-t border-white/10">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => handleDecision("VERIFIED", false)}
+                  className="w-full px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-500/20"
+                >
+                  <CheckCircle size={14} />
+                  <span>{loading ? "Processing..." : "Verify Without Email"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={loading || !emailAvailable}
+                  onClick={() => handleDecision("VERIFIED", true)}
+                  title={
+                    emailAvailable
+                      ? "Verify payment and email QR Entry Pass to participant"
+                      : "Disabled: SMTP email is turned OFF or port unavailable"
+                  }
+                  className={`w-full px-4 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 border transition-colors ${
+                    emailAvailable
+                      ? "bg-electric-blue hover:bg-blue-600 text-white border-electric-blue/40 shadow-lg shadow-blue-500/20"
+                      : "bg-white/5 text-slate-500 border-white/10 cursor-not-allowed opacity-60"
+                  }`}
+                >
+                  <Mail size={14} />
+                  <span>{loading ? "Processing..." : "Verify & Send Email"}</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => handleDecision("REJECTED", false)}
+                  className="w-full px-4 py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 hover:bg-rose-500/25 font-bold text-xs flex items-center justify-center gap-1.5"
+                >
+                  <XCircle size={14} />
+                  <span>Reject (No Email)</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={loading || !emailAvailable}
+                  onClick={() => handleDecision("REJECTED", true)}
+                  title={
+                    emailAvailable
+                      ? "Reject proof and notify participant by email"
+                      : "Disabled: SMTP email is turned OFF or port unavailable"
+                  }
+                  className={`w-full px-4 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 border transition-colors ${
+                    emailAvailable
+                      ? "bg-rose-600/25 hover:bg-rose-600/35 text-rose-200 border-rose-500/40"
+                      : "bg-white/5 text-slate-500 border-white/10 cursor-not-allowed opacity-60"
+                  }`}
+                >
+                  <Mail size={14} />
+                  <span>Reject &amp; Send Email</span>
+                </button>
+              </div>
             </div>
           </>
         ) : (

@@ -13,6 +13,7 @@ export const ContactPage = () => {
   const [emailWarning, setEmailWarning] = useState(null);
   const [error, setError] = useState(null);
 
+  const [emailAvailable, setEmailAvailable] = useState(true);
   const [contactInfo, setContactInfo] = useState({
     address:
       "ACES Cabin, Department of Computer Engineering, MVPS's KBT College of Engineering, Udoji Maratha Boarding Campus, Gangapur Road, Nashik - 422013, Maharashtra.",
@@ -25,9 +26,13 @@ export const ContactPage = () => {
     Promise.all([
       api.content.get("contact_details").catch(() => ({ success: false })),
       api.content.get("branding").catch(() => ({ success: false })),
-    ]).then(([contactRes, brandRes]) => {
+      api.content.getPublicEmailStatus().catch(() => ({ success: false })),
+    ]).then(([contactRes, brandRes, emailStatusRes]) => {
       const c = contactRes?.data || {};
       const b = brandRes?.data || {};
+      if (emailStatusRes?.success) {
+        setEmailAvailable(Boolean(emailStatusRes.emailAvailable));
+      }
       setContactInfo((prev) => ({
         address: c.address || b.officeAddress || prev.address,
         email: c.email || b.contactEmail || prev.email,
@@ -70,16 +75,18 @@ export const ContactPage = () => {
         message: trimmedMessage,
       });
       if (res.success) {
-        if (res.emailDelivered === false) {
-          setSuccessMsg("Your message was recorded in the ACES club inbox.");
+        if (res.emailError && !res.emailSkipped) {
+          setSuccessMsg("Your message was delivered to the ACES Admin & Superadmin Dashboard Inbox.");
           setEmailWarning({
             message: res.emailError || "Email notification to the ACES President could not be sent.",
-            hint: res.emailHint || "Superadmin can check Email Sender (SMTP) settings to enable live mail alerts.",
+            hint: res.emailHint || "Superadmin can check Email & SMTP settings in Website Contents.",
           });
         } else {
           setSuccessMsg(
             res.message ||
-              "Thank you! Your message has been logged and emailed to the ACES President."
+              (res.emailDelivered
+                ? "Thank you! Your message has been delivered to the ACES Dashboard Inbox and emailed to the President."
+                : "Thank you! Your message has been delivered directly to the ACES Admin & Superadmin Dashboard Inbox.")
           );
         }
         setName("");
@@ -170,7 +177,9 @@ export const ContactPage = () => {
             <div className="glass-card p-5 sm:p-8 rounded-2xl sm:rounded-3xl border border-white/10">
               <h3 className="text-xl font-bold text-white mb-2">Send Us a Direct Message</h3>
               <p className="text-xs text-slate-400 mb-6">
-                Every visitor message is logged and emailed directly to the ACES President for review.
+                {emailAvailable
+                  ? "Every message goes straight to the ACES Admin & Superadmin Dashboard Inbox and notifies the ACES President."
+                  : "Every message goes straight to the ACES Admin & Superadmin Dashboard Inbox for quick committee review."}
               </p>
 
               {successMsg && (

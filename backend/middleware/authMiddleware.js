@@ -77,15 +77,15 @@ export const requireRoles = (...allowedRoles) => {
 };
 
 // Strictly 2-Role Access Architecture:
-// SUPER_ADMIN: Complete website access (Website Contents, Team Hierarchy, Events, Past Events, Gallery, Admins)
-// ADMIN: Events-related operations desk access (Live Events, Past Events, Event Gallery)
+// SUPER_ADMIN: Complete website access (Website Contents, Team Hierarchy, Events, Past Events, Gallery, Admins, Inbox)
+// ADMIN: Events Operations Desk + Event Gallery + Visitor Contact Inbox
 export const requireSuperAdmin = [authMiddleware, requireRoles('SUPER_ADMIN')];
 export const requireAdmin = [authMiddleware, requireRoles('SUPER_ADMIN', 'ADMIN')];
 export const requireEventAdmin = [authMiddleware, requireRoles('SUPER_ADMIN', 'ADMIN')];
+export const requireContactAdmin = [authMiddleware, requireRoles('SUPER_ADMIN', 'ADMIN')];
 
 // Website management modules reserved strictly for SUPER_ADMIN
 export const requireTeamAdmin = requireSuperAdmin;
 export const requireContentAdmin = requireSuperAdmin;
-export const requireContactAdmin = requireSuperAdmin;
 
 export default authMiddleware;

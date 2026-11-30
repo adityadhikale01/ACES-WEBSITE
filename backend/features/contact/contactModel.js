@@ -22,9 +22,21 @@ const contactMessageSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    notes: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     isRead: {
       type: Boolean,
       default: false,
+    },
+    readAt: {
+      type: Date,
+    },
+    readBy: {
+      type: String,
+      default: '',
     },
     isResolved: {
       type: Boolean,
@@ -32,6 +44,10 @@ const contactMessageSchema = new mongoose.Schema(
     },
     resolvedAt: {
       type: Date,
+    },
+    resolvedBy: {
+      type: String,
+      default: '',
     },
   },
   {

@@ -57,7 +57,7 @@ export const submitContact = async (req, res, next) => {
 
   const presidentEmail = await resolvePresidentEmail();
 
-  // Send immediate email alert to President's inbox (non-blocking if SMTP unconfigured)
+  // Send email to President ONLY when SMTP is enabled & port available; never block Dashboard Inbox
   const emailResult = await sendContactInquiryToPresidentEmail({
     to: presidentEmail,
     senderName: name,
@@ -66,16 +66,27 @@ export const submitContact = async (req, res, next) => {
     message,
   }).catch((err) => ({ success: false, error: err.message }));
 
-  const emailDelivered = Boolean(emailResult?.success);
-  const emailError = emailDelivered ? null : (emailResult?.userMessage || emailResult?.error || 'Email service failed');
-  const emailHint = emailDelivered ? null : (emailResult?.hint || null);
+  const emailSkipped = Boolean(emailResult?.skipped);
+  const emailDelivered = Boolean(emailResult?.success && !emailSkipped);
+  const emailError =
+    !emailResult?.success && !emailSkipped
+      ? emailResult?.userMessage || emailResult?.error || 'Email service failed'
+      : null;
+  const emailHint = emailError ? emailResult?.hint || null : null;
+
+  let responseMessage = `Thank you! Your message has been delivered to the ACES Admin & Superadmin Dashboard Inbox.`;
+  if (emailDelivered) {
+    responseMessage = `Thank you! Your message has been delivered to the ACES Dashboard Inbox and emailed to the President (${presidentEmail}).`;
+  } else if (emailError) {
+    responseMessage = `Your message has been saved in the ACES Dashboard Inbox, however email alert to ${presidentEmail} failed: ${emailError}`;
+  }
 
   res.status(201).json({
     success: true,
-    message: emailDelivered
-      ? `Thank you! Your message has been sent directly to the ACES President (${presidentEmail}).`
-      : `Your message has been saved, however email notification to ${presidentEmail} failed: ${emailError}`,
+    message: responseMessage,
+    savedToDashboard: true,
     emailDelivered,
+    emailSkipped,
     emailMode: emailResult?.mode || null,
     emailError,
     emailHint,
@@ -92,10 +103,12 @@ export const getAllMessages = async (req, res) => {
   }
 
   const messages = await ContactMessage.find(filter).sort({ createdAt: -1 });
+  const unreadCount = messages.filter((m) => !m.isRead).length;
 
   res.status(200).json({
     success: true,
     count: messages.length,
+    unreadCount,
     messages,
   });
 };
@@ -103,19 +116,27 @@ export const getAllMessages = async (req, res) => {
 export const markResolved = async (req, res, next) => {
   const { id } = req.params;
   const { isResolved, isRead, notes } = req.body;
+  const actorName = req.user?.fullName || req.user?.name || req.user?.email || 'Admin';
 
   const update = {};
   if (isResolved !== undefined) {
     update.isResolved = Boolean(isResolved);
     update.resolvedAt = isResolved ? new Date() : null;
+    update.resolvedBy = isResolved ? actorName : '';
   }
   if (isRead !== undefined) {
     update.isRead = Boolean(isRead);
+    if (isRead) {
+      update.readAt = new Date();
+      update.readBy = actorName;
+    }
   } else {
     update.isRead = true;
+    update.readAt = new Date();
+    update.readBy = actorName;
   }
   if (notes !== undefined) {
-    update.notes = notes;
+    update.notes = String(notes || '').trim();
   }
 
   const msg = await ContactMessage.findByIdAndUpdate(id, update, { new: true });
@@ -129,5 +150,18 @@ export const markResolved = async (req, res, next) => {
     message: 'Message status updated',
     data: msg,
     messageItem: msg,
+  });
+};
+
+export const deleteMessage = async (req, res, next) => {
+  const { id } = req.params;
+  const deleted = await ContactMessage.findByIdAndDelete(id);
+  if (!deleted) {
+    return next(new AppError('Message not found', 404));
+  }
+
+  res.status(200).json({
+    success: true,
+    message: 'Message deleted from inbox',
   });
 };

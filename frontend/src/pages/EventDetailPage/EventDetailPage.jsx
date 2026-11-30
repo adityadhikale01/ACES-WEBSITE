@@ -23,65 +23,20 @@ import {
   UploadCloud,
   FileCheck,
   RefreshCw,
+  Download,
+  KeyRound,
 } from 'lucide-react';
 import { FaWhatsapp } from 'react-icons/fa';
 import { api } from '../../services/api.js';
 import { useAuth } from '../../auth/authContext.jsx';
 import { validateUploadFile, ALLOWED_IMAGE_ACCEPT } from '../../utils/fileValidation.js';
 import { isValidEmail, isValidPhone } from '../../utils/formValidation.js';
-
-const DEVICE_REG_KEY = 'aces_device_event_registrations_v1';
-
-function readDeviceRegMap() {
-  try {
-    const raw = localStorage.getItem(DEVICE_REG_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-function getDeviceRegistration(eventId) {
-  if (!eventId) return null;
-  const map = readDeviceRegMap();
-  return map[String(eventId)] || null;
-}
-
-function saveDeviceRegistration(eventId, regData, whatsappGroupUrl = '') {
-  if (!eventId || !regData?.ticketId) return;
-  try {
-    const map = readDeviceRegMap();
-    map[String(eventId)] = {
-      _id: regData._id,
-      ticketId: regData.ticketId,
-      fullName: regData.fullName || regData.name || '',
-      email: regData.email || '',
-      status: regData.status || 'REGISTERED',
-      paymentStatus: regData.paymentStatus || 'FREE',
-      isPaidEvent: Boolean(regData.isPaidEvent),
-      groupName: regData.groupName || '',
-      utrReference: regData.utrReference || '',
-      rejectionReason: regData.rejectionReason || '',
-      whatsappGroupUrl: whatsappGroupUrl || regData.whatsappGroupUrl || '',
-      savedAt: new Date().toISOString(),
-    };
-    localStorage.setItem(DEVICE_REG_KEY, JSON.stringify(map));
-  } catch {
-    // Ignore storage quota / private mode failures
-  }
-}
-
-function clearDeviceRegistration(eventId) {
-  if (!eventId) return;
-  try {
-    const map = readDeviceRegMap();
-    delete map[String(eventId)];
-    localStorage.setItem(DEVICE_REG_KEY, JSON.stringify(map));
-  } catch {
-    // Ignore storage failures
-  }
-}
+import {
+  getDeviceRegistration,
+  saveDeviceRegistration,
+  clearDeviceRegistration,
+  formatCacheExpiryDate,
+} from '../../utils/registrationCache.js';
 
 export const EventDetailPage = () => {
   const { slug } = useParams();
@@ -126,7 +81,13 @@ export const EventDetailPage = () => {
   const [submitting, setSubmitting] = useState(false);
   const [stepError, setStepError] = useState(null);
   const [emailWarning, setEmailWarning] = useState(null);
+  const [emailAvailable, setEmailAvailable] = useState(true);
   const [refreshingStatus, setRefreshingStatus] = useState(false);
+  const [showRecoverBox, setShowRecoverBox] = useState(false);
+  const [recoverEmail, setRecoverEmail] = useState('');
+  const [recoverPhone, setRecoverPhone] = useState('');
+  const [recovering, setRecovering] = useState(false);
+  const [recoverError, setRecoverError] = useState('');
 
   const navigate = useNavigate();
 
@@ -142,12 +103,15 @@ export const EventDetailPage = () => {
           evObj.whatsappLink ||
           'https://chat.whatsapp.com/ACES-KBTCOE-Events';
         setIsRegistered(true);
-        setRegistrationData(syncedReg);
+        const savedRecord = saveDeviceRegistration(evObj._id, syncedReg, {
+          ...evObj,
+          whatsappGroupUrl: waUrl,
+        });
+        setRegistrationData(savedRecord || syncedReg);
         setAssignedTicketId(syncedReg.ticketId);
         setAssignedWhatsappUrl(waUrl);
         if (syncedReg.fullName) setNameInput(syncedReg.fullName);
         if (syncedReg.email) setEmailInput(syncedReg.email);
-        saveDeviceRegistration(evObj._id, syncedReg, waUrl);
       } else if (statusRes.success && statusRes.registered === false) {
         clearDeviceRegistration(evObj._id);
         setIsRegistered(false);
@@ -178,15 +142,21 @@ export const EventDetailPage = () => {
         setIsRegistered(false);
         setRegistrationData(null);
         setEmailWarning(null);
-        const res = await api.events.getBySlug(slug);
+        const [res, emailStatusRes] = await Promise.all([
+          api.events.getBySlug(slug),
+          api.content.getPublicEmailStatus().catch(() => ({ success: false })),
+        ]);
+        if (emailStatusRes?.success) {
+          setEmailAvailable(Boolean(emailStatusRes.emailAvailable));
+        }
         if (res.success && res.event) {
           setEvent(res.event);
           if (res.event.isGroupEvent) {
             setIsGroupReg(true);
           }
 
-          // Check persistent device registration record first
-          const cached = getDeviceRegistration(res.event._id);
+          // Check client-cached registration record (valid until day after event date)
+          const cached = getDeviceRegistration(res.event._id, res.event);
           if (cached?.ticketId) {
             const waUrl =
               res.event.whatsappGroupUrl ||
@@ -357,18 +327,23 @@ export const EventDetailPage = () => {
           ticketId: generatedTicket,
           fullName: regObj.fullName || regObj.name || nameInput.trim(),
           email: regObj.email || emailInput.trim(),
+          phone: regObj.phone || phoneInput.trim(),
           isPaidEvent: Boolean(event.isPaid),
           paymentStatus: regObj.paymentStatus || (event.isPaid ? 'PROOF_SUBMITTED' : 'FREE'),
           utrReference: regObj.utrReference || utrInput.trim(),
         };
 
+        const cachedRecord = saveDeviceRegistration(event._id, savedPayload, {
+          ...event,
+          whatsappGroupUrl: whatsapp,
+        });
+
         setAssignedTicketId(generatedTicket);
         setAssignedWhatsappUrl(whatsapp);
         setIsRegistered(true);
-        setRegistrationData(savedPayload);
-        saveDeviceRegistration(event._id, savedPayload, whatsapp);
+        setRegistrationData(cachedRecord || savedPayload);
 
-        if (res.emailError) {
+        if (res.emailError && !res.emailSkipped) {
           setEmailWarning({
             message: res.emailError,
             hint: res.emailHint || 'Save or screenshot your QR Event Pass directly from this screen.',
@@ -470,6 +445,7 @@ export const EventDetailPage = () => {
   const isPassRejected = Boolean(event.isPaid && currentPaymentStatus === 'REJECTED');
   const isPassPending = Boolean(isRegistered && event.isPaid && !isPassVerified && !isPassRejected);
   const activeTicketId = assignedTicketId || registrationData?.ticketId || '';
+  const cacheExpiryText = formatCacheExpiryDate(registrationData?.expiresAt);
 
   const handleManualStatusRefresh = async () => {
     if (!event?._id || !activeTicketId) return;
@@ -480,6 +456,81 @@ export const EventDetailPage = () => {
       if (evFresh.success && evFresh.event) setEvent(evFresh.event);
     } catch {}
     setRefreshingStatus(false);
+  };
+
+  // Silently re-check pending payment status when the student returns to this browser tab
+  useEffect(() => {
+    if (!isRegistered || !isPassPending || !event?._id || !activeTicketId) return;
+    const onFocus = () => {
+      syncDeviceRegistrationFromServer(event, activeTicketId);
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [isRegistered, isPassPending, event?._id, activeTicketId]);
+
+  const handleDownloadQrPass = async () => {
+    if (!activeTicketId) return;
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(activeTicketId)}`;
+    try {
+      const resp = await fetch(qrUrl);
+      const blob = await resp.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objUrl;
+      link.setAttribute('download', `${activeTicketId}_QR_Pass.png`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(objUrl);
+    } catch {
+      window.open(qrUrl, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  const handleRecoverDevicePass = async (e) => {
+    e.preventDefault();
+    setRecoverError('');
+    if (!event?._id) return;
+    if (!isValidEmail(recoverEmail)) {
+      setRecoverError('Enter the exact email address you used during registration.');
+      return;
+    }
+    if (String(recoverPhone || '').replace(/\D/g, '').length < 6) {
+      setRecoverError('Enter the phone number (at least 6 digits) you used during registration.');
+      return;
+    }
+    try {
+      setRecovering(true);
+      const res = await api.registrations.getDeviceStatus(event._id, '', {
+        email: recoverEmail.trim(),
+        phone: recoverPhone.trim(),
+      });
+      if (res.success && res.registered && res.registration) {
+        const waUrl =
+          res.whatsappGroupUrl ||
+          event.whatsappGroupUrl ||
+          event.whatsappLink ||
+          'https://chat.whatsapp.com/ACES-KBTCOE-Events';
+        const savedRecord = saveDeviceRegistration(event._id, res.registration, {
+          ...event,
+          whatsappGroupUrl: waUrl,
+        });
+        setIsRegistered(true);
+        setRegistrationData(savedRecord || res.registration);
+        setAssignedTicketId(res.registration.ticketId);
+        setAssignedWhatsappUrl(waUrl);
+        if (res.registration.fullName) setNameInput(res.registration.fullName);
+        if (res.registration.email) setEmailInput(res.registration.email);
+        setShowRecoverBox(false);
+        setRecoverError('');
+      } else {
+        setRecoverError('No active registration found for that Email + Phone on this event.');
+      }
+    } catch (err) {
+      setRecoverError(err.message || 'Could not retrieve pass right now.');
+    } finally {
+      setRecovering(false);
+    }
   };
 
   return (
@@ -664,18 +715,33 @@ export const EventDetailPage = () => {
 
                       <p className="text-[11px] text-slate-300 leading-relaxed">
                         Registered on this device as <strong className="text-white">{registrationData?.fullName || nameInput}</strong>.
+                        {cacheExpiryText && (
+                          <span className="block text-[10px] text-emerald-300/80 mt-0.5">
+                            Saved offline on browser cache until {cacheExpiryText}.
+                          </span>
+                        )}
                       </p>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRegStep(3);
-                          setIsModalOpen(true);
-                        }}
-                        className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold transition-colors"
-                      >
-                        Open Full Pass &amp; WhatsApp Group
-                      </button>
+                      <div className="flex flex-col gap-2">
+                        <button
+                          type="button"
+                          onClick={handleDownloadQrPass}
+                          className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <Download size={13} />
+                          <span>Save / Download QR Pass</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRegStep(3);
+                            setIsModalOpen(true);
+                          }}
+                          className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold transition-colors"
+                        >
+                          Open Full Pass &amp; WhatsApp Group
+                        </button>
+                      </div>
                     </div>
                   ) : isPassRejected ? (
                     <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-center space-y-2.5">
@@ -719,8 +785,15 @@ export const EventDetailPage = () => {
                       <p className="text-[11px] text-slate-200 leading-relaxed">
                         Your registration and payment proof have been received.{' '}
                         <strong className="text-amber-300">
-                          Your official event pass will be sent on email after confirmation from the admin.
+                          {emailAvailable
+                            ? 'Your official QR Entry Pass unlocks right here (and via email) after Admin verification.'
+                            : 'Your official QR Entry Pass will unlock automatically right here on this page once Admin verifies your payment.'}
                         </strong>
+                        {cacheExpiryText && (
+                          <span className="block text-[10px] text-slate-400 mt-1">
+                            Saved in browser cache until {cacheExpiryText}.
+                          </span>
+                        )}
                       </p>
                       <div className="flex flex-col gap-2 pt-1">
                         <button
@@ -746,31 +819,86 @@ export const EventDetailPage = () => {
                     </div>
                   )
                 ) : (
-                  <button
-                    disabled={!canRegister}
-                    onClick={() => {
-                      setStepError(null);
-                      setRegStep(1);
-                      setIsModalOpen(true);
-                    }}
-                    className={`w-full py-3.5 rounded-xl font-bold text-xs transition-all shadow-lg ${
-                      canRegister
-                        ? 'bg-gradient-to-r from-electric-blue to-electric-indigo text-white hover:shadow-electric-blue/40 hover:-translate-y-0.5'
-                        : 'bg-white/5 text-slate-400 cursor-not-allowed border border-white/10'
-                    }`}
-                  >
-                    {canRegister
-                      ? event.isPaid
-                        ? `Register for Event (${feeDisplay})`
-                        : 'Register for Free'
-                      : isClosed
-                      ? 'Event Closed • Registration Locked'
-                      : isDeadlinePassed
-                      ? 'Registration Deadline Passed'
-                      : isSeatsFull
-                      ? 'Seats Full (Capacity Reached)'
-                      : 'Registration Unavailable'}
-                  </button>
+                  <div className="space-y-3">
+                    <button
+                      disabled={!canRegister}
+                      onClick={() => {
+                        setStepError(null);
+                        setRegStep(1);
+                        setIsModalOpen(true);
+                      }}
+                      className={`w-full py-3.5 rounded-xl font-bold text-xs transition-all shadow-lg ${
+                        canRegister
+                          ? 'bg-gradient-to-r from-electric-blue to-electric-indigo text-white hover:shadow-electric-blue/40 hover:-translate-y-0.5'
+                          : 'bg-white/5 text-slate-400 cursor-not-allowed border border-white/10'
+                      }`}
+                    >
+                      {canRegister
+                        ? event.isPaid
+                          ? `Register for Event (${feeDisplay})`
+                          : 'Register for Free'
+                        : isClosed
+                        ? 'Event Closed • Registration Locked'
+                        : isDeadlinePassed
+                        ? 'Registration Deadline Passed'
+                        : isSeatsFull
+                        ? 'Seats Full (Capacity Reached)'
+                        : 'Registration Unavailable'}
+                    </button>
+
+                    <div className="text-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowRecoverBox(!showRecoverBox);
+                          setRecoverError('');
+                        }}
+                        className="inline-flex items-center gap-1.5 text-[11px] text-slate-400 hover:text-electric-cyan transition-colors"
+                      >
+                        <KeyRound size={12} />
+                        <span>Already registered on another device? Retrieve Pass</span>
+                      </button>
+                    </div>
+
+                    {showRecoverBox && (
+                      <form
+                        onSubmit={handleRecoverDevicePass}
+                        className="p-3.5 rounded-2xl bg-navy-950 border border-white/10 space-y-2.5 text-left text-xs"
+                      >
+                        <span className="block text-[11px] font-bold text-white">
+                          Load My Registration onto This Device
+                        </span>
+                        {recoverError && (
+                          <div className="p-2 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[11px]">
+                            {recoverError}
+                          </div>
+                        )}
+                        <input
+                          type="email"
+                          required
+                          placeholder="Registered Email Address"
+                          value={recoverEmail}
+                          onChange={(e) => setRecoverEmail(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-navy-900 border border-white/10 text-white text-xs"
+                        />
+                        <input
+                          type="tel"
+                          required
+                          placeholder="Registered Phone Number"
+                          value={recoverPhone}
+                          onChange={(e) => setRecoverPhone(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-navy-900 border border-white/10 text-white text-xs"
+                        />
+                        <button
+                          type="submit"
+                          disabled={recovering}
+                          className="w-full py-2 rounded-xl bg-electric-blue hover:bg-blue-600 text-white font-bold text-xs"
+                        >
+                          {recovering ? 'Finding Registration...' : 'Retrieve My Event Pass'}
+                        </button>
+                      </form>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
@@ -1273,8 +1401,22 @@ export const EventDetailPage = () => {
                       </div>
 
                       <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200 leading-relaxed">
-                        <strong>When do I get my QR Event Pass?</strong> Your official Event Entry Pass with scannable QR code will be sent directly to{' '}
-                        <strong className="text-white">{registrationData?.email || emailInput}</strong> once payment is confirmed by the admin.
+                        <strong>When do I get my QR Event Pass?</strong>{' '}
+                        {emailAvailable ? (
+                          <>
+                            Your official Event Entry Pass with scannable QR code will unlock right here and be emailed to{' '}
+                            <strong className="text-white">{registrationData?.email || emailInput}</strong> once Admin verifies your payment.
+                          </>
+                        ) : (
+                          <>
+                            Your official Event Entry Pass with scannable QR code will unlock directly on this event page as soon as an Admin verifies your payment.
+                          </>
+                        )}
+                        {cacheExpiryText && (
+                          <span className="block text-[10px] text-amber-100/80 mt-1">
+                            Cached safely in this browser until {cacheExpiryText}.
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -1378,9 +1520,21 @@ export const EventDetailPage = () => {
                         </p>
                         {!emailWarning && (
                           <p className="text-[10px] text-slate-400">
-                            A verified entry pass with QR code has also been sent to your email.
+                            {emailAvailable
+                              ? 'Your verified entry pass with QR code is saved on this device and sent to your email.'
+                              : `Your verified entry pass is saved on this device${cacheExpiryText ? ` until ${cacheExpiryText}` : ''}.`}
                           </p>
                         )}
+                        <div className="pt-2">
+                          <button
+                            type="button"
+                            onClick={handleDownloadQrPass}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold transition-colors"
+                          >
+                            <Download size={13} />
+                            <span>Download QR Image</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
 

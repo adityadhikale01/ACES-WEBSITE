@@ -26,4 +26,5 @@ export const verifyPaymentSchema = Joi.object({
   decision: Joi.string().valid('VERIFIED', 'APPROVED', 'REJECTED'),
   rejectionReason: Joi.string().trim().max(500).allow('', null),
   adminNotes: Joi.string().trim().max(500).allow('', null),
+  sendEmail: Joi.boolean().optional(),
 }).or('status', 'decision');

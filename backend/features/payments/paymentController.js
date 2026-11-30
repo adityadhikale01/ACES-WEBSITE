@@ -285,8 +285,10 @@ export const getAllPaymentsAdmin = async (req, res) => {
 
 export const reviewPaymentProof = async (req, res, next) => {
   const { id } = req.params;
-  const { status, decision, rejectionReason, adminNotes } = req.validatedBody || req.body;
+  const body = req.validatedBody || req.body || {};
+  const { status, decision, rejectionReason, adminNotes } = body;
   const rawDecision = status || decision;
+  const shouldSendEmail = body.sendEmail !== false;
 
   const payment = await PaymentProof.findById(id).select('-receiptData');
   if (!payment) {
@@ -338,7 +340,14 @@ export const reviewPaymentProof = async (req, res, next) => {
     }
     await recalculateEventConfirmedCount(payment.eventId);
 
-    if (reg && reg.email) {
+    if (!shouldSendEmail) {
+      emailResult = {
+        success: true,
+        skipped: true,
+        mode: 'no_email',
+        reason: 'ADMIN_SELECTED_NO_EMAIL',
+      };
+    } else if (reg && reg.email) {
       const formattedDate = ev?.startDate
         ? new Date(ev.startDate).toLocaleString('en-IN', {
             dateStyle: 'medium',
@@ -369,7 +378,14 @@ export const reviewPaymentProof = async (req, res, next) => {
       await reg.save();
       await recalculateEventConfirmedCount(payment.eventId);
 
-      if (reg.email) {
+      if (!shouldSendEmail) {
+        emailResult = {
+          success: true,
+          skipped: true,
+          mode: 'no_email',
+          reason: 'ADMIN_SELECTED_NO_EMAIL',
+        };
+      } else if (reg.email) {
         emailResult = await sendPaymentRejectedEmail({
           to: reg.email,
           studentName: reg.fullName || reg.name || 'Participant',
@@ -386,18 +402,35 @@ export const reviewPaymentProof = async (req, res, next) => {
     }
   }
 
-  const emailDelivered = Boolean(emailResult?.success);
-  const emailError = emailResult && !emailResult.success ? (emailResult.userMessage || emailResult.error) : null;
-  const emailHint = emailResult && !emailResult.success ? (emailResult.hint || null) : null;
+  const emailSkipped = Boolean(emailResult?.skipped || !shouldSendEmail);
+  const emailDelivered = Boolean(emailResult?.success && !emailSkipped);
+  const emailError =
+    emailResult && !emailResult.success && !emailSkipped
+      ? emailResult.userMessage || emailResult.error
+      : null;
+  const emailHint = emailError ? emailResult.hint || null : null;
+
+  let responseMessage = `Payment proof marked as ${newStatus}.`;
+  if (emailError) {
+    responseMessage = `Payment proof marked as ${newStatus}, but email failed: ${emailError}`;
+  } else if (emailDelivered) {
+    responseMessage = `Payment proof marked as ${newStatus} and notification email sent.`;
+  } else if (isApproved && emailSkipped) {
+    responseMessage = !shouldSendEmail
+      ? 'Payment verified without email! Participant QR Entry Pass is now active in the event portal.'
+      : 'Payment verified cleanly (No-Email mode: SMTP off or unavailable). Participant QR Entry Pass is active on the event page.';
+  } else if (!isApproved && emailSkipped) {
+    responseMessage = 'Payment proof rejected cleanly without sending email.';
+  }
 
   res.status(200).json({
     success: true,
-    message: emailError
-      ? `Payment proof marked as ${newStatus}, but email failed: ${emailError}`
-      : `Payment proof marked as ${newStatus}${emailDelivered ? ' and notification email sent.' : '.'}`,
+    message: responseMessage,
     payment,
     submission: payment,
+    verifiedWithoutEmail: emailSkipped,
     emailDelivered,
+    emailSkipped,
     emailMode: emailResult?.mode || null,
     emailError,
     emailHint,

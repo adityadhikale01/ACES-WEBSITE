@@ -10,6 +10,7 @@ import {
   AlertCircle
 } from "lucide-react";
 import { api } from "../../services/api.js";
+import { readAllDeviceRegistrations } from "../../utils/registrationCache.js";
 const categories = [
   { label: "All Events", value: "ALL" },
   { label: "Flagship", value: "FLAGSHIP" },
@@ -26,6 +27,10 @@ export const EventsPage = () => {
   const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [timeFilter, setTimeFilter] = useState("UPCOMING");
+  const [cachedRegs, setCachedRegs] = useState({});
+  useEffect(() => {
+    setCachedRegs(readAllDeviceRegistrations());
+  }, []);
   useEffect(() => {
     const fetchEvents = async () => {
       try {
@@ -165,6 +170,8 @@ export const EventsPage = () => {
             {filteredEvents.map((event) => {
     const dateObj = new Date(event.startDate);
     const dateFormatted = isNaN(dateObj.getTime()) ? "TBA" : dateObj.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const cachedPass = cachedRegs[event._id];
+    const isCachedVerified = cachedPass && (!event.isPaid || ["VERIFIED", "PAYMENT_VERIFIED", "FREE"].includes(cachedPass.paymentStatus));
     return <article
       key={event._id}
       className="glass-card rounded-2xl overflow-hidden border border-white/10 flex flex-col justify-between group"
@@ -193,7 +200,12 @@ export const EventsPage = () => {
                         </span>
                       </div>
 
-                      {event.eligibility === "MEMBERS_ONLY" && <div className="absolute top-3 right-3">
+                      {cachedPass && <div className="absolute top-3 right-3">
+                          <span className={`px-2 py-0.5 text-[9px] font-bold rounded backdrop-blur-md uppercase ${isCachedVerified ? "bg-emerald-500/85 text-navy-950" : "bg-amber-500/85 text-navy-950"}`}>
+                            {isCachedVerified ? "✓ Pass Saved" : "⏳ Payment Pending"}
+                          </span>
+                        </div>}
+                      {!cachedPass && event.eligibility === "MEMBERS_ONLY" && <div className="absolute top-3 right-3">
                           <span className="px-2 py-0.5 text-[9px] font-bold rounded bg-amber-500/80 backdrop-blur-md text-white uppercase">
                             Members Only
                           </span>

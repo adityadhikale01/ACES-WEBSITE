@@ -13,6 +13,7 @@ import {
   AlertCircle,
   CheckCircle2,
   X,
+  MessageSquare,
 } from "lucide-react";
 import { useAuth } from "../../auth/authContext.jsx";
 import { api } from "../../services/api.js";
@@ -22,6 +23,7 @@ import EventsDeskView from "./components/EventsDeskView.jsx";
 import TeamHierarchyTab from "./components/TeamHierarchyTab.jsx";
 import EventGalleryTab from "./components/EventGalleryTab.jsx";
 import WebsiteContentsTab from "./components/WebsiteContentsTab.jsx";
+import ContactMessagesTab from "./components/ContactMessagesTab.jsx";
 import EventFormModal from "./components/EventFormModal.jsx";
 import QrScannerModal from "./components/QrScannerModal.jsx";
 import PaymentInspectModal from "./components/PaymentInspectModal.jsx";
@@ -84,6 +86,12 @@ export const AdminDashboard = () => {
       roles: ["SUPER_ADMIN", "ADMIN"],
     },
     {
+      id: "messages",
+      label: "Messages / Inbox",
+      icon: MessageSquare,
+      roles: ["SUPER_ADMIN", "ADMIN"],
+    },
+    {
       id: "website_contents",
       label: "Website Contents",
       icon: Settings,
@@ -101,8 +109,10 @@ export const AdminDashboard = () => {
   const [events, setEvents] = useState([]);
   const [payments, setPayments] = useState([]);
   const [albums, setAlbums] = useState([]);
+  const [messages, setMessages] = useState([]);
   const [teamList, setTeamList] = useState([]);
   const [usersList, setUsersList] = useState([]);
+  const [emailStatus, setEmailStatus] = useState(null);
   const [branding, setBranding] = useState({
     clubName: "ACES KBTCOE",
     fullName: "Association of Computer Engineering Students'",
@@ -120,9 +130,14 @@ export const AdminDashboard = () => {
     workingHours: "Mon - Fri: 9:30 AM to 5:00 PM | Sat: 9:30 AM to 1:30 PM",
   });
   const [emailSettings, setEmailSettings] = useState({
-    smtpUser: "aces.kbtcoe@gmail.com",
+    smtpEnabled: true,
+    smtpHost: "smtp.gmail.com",
+    smtpPort: 587,
+    smtpUser: "",
     smtpPass: "",
-    fromName: "ACES KBTCOE",
+    emailFrom: "",
+    replyTo: "aces.kbtcoe@gmail.com",
+    driveOwnerEmail: "aces.kbtcoe@gmail.com",
     googleDriveScriptUrl: "",
     googleDriveFolderId: "",
     googleDriveWebhookSecret: "",
@@ -152,10 +167,12 @@ export const AdminDashboard = () => {
       setRefreshing(true);
       const isSuper = userRole === "SUPER_ADMIN";
 
-      const [evRes, payRes, albRes, teamRes, brandRes, emailRes, userRes] = await Promise.all([
+      const [evRes, payRes, albRes, msgRes, emailStatusRes, teamRes, brandRes, emailRes, userRes] = await Promise.all([
         api.events.getAll({ status: "ALL" }).catch(() => ({ success: false })),
         api.payments.getAdminQueue().catch(() => ({ success: false })),
         api.gallery.getAllAlbumsAdmin().catch(() => ({ success: false })),
+        api.contact.getAll().catch(() => ({ success: false })),
+        api.content.getEmailStatus().catch(() => ({ success: false })),
         isSuper ? api.team.getAllAdmin().catch(() => ({ success: false })) : Promise.resolve({ success: false }),
         isSuper ? api.content.get("branding").catch(() => ({ success: false })) : Promise.resolve({ success: false }),
         isSuper ? api.content.get("email_settings").catch(() => ({ success: false })) : Promise.resolve({ success: false }),
@@ -180,6 +197,8 @@ export const AdminDashboard = () => {
         }
       }
       if (albRes.success && albRes.albums) setAlbums(albRes.albums);
+      if (msgRes.success && msgRes.messages) setMessages(msgRes.messages);
+      if (emailStatusRes.success) setEmailStatus(emailStatusRes);
       if (teamRes.success) setTeamList(teamRes.members || teamRes.team?.all || []);
       if (brandRes.success && brandRes.data) setBranding((prev) => ({ ...prev, ...brandRes.data }));
       if (emailRes.success && emailRes.data) setEmailSettings((prev) => ({ ...prev, ...emailRes.data }));
@@ -361,6 +380,7 @@ export const AdminDashboard = () => {
   const pendingPaymentsCount = payments.filter((p) =>
     ["PENDING", "PROOF_SUBMITTED", "UNDER_REVIEW"].includes(p.verificationStatus || p.status)
   ).length;
+  const unreadMessagesCount = messages.filter((m) => !m.isRead).length;
 
   return (
     <div className="pt-24 sm:pt-28 pb-14 sm:pb-20 min-h-screen bg-[#060b16]">
@@ -475,6 +495,18 @@ export const AdminDashboard = () => {
                     {albums.length}
                   </span>
                 )}
+                {tab.id === "messages" && (
+                  <>
+                    <span className="px-1.5 py-0.5 rounded-md text-[10px] bg-black/30 text-white">
+                      {messages.length}
+                    </span>
+                    {unreadMessagesCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-electric-cyan text-navy-950 font-black">
+                        {unreadMessagesCount}
+                      </span>
+                    )}
+                  </>
+                )}
               </button>
             );
           })}
@@ -574,6 +606,15 @@ export const AdminDashboard = () => {
               />
             )}
 
+            {activeTab === "messages" && (
+              <ContactMessagesTab
+                messages={messages}
+                emailStatus={emailStatus}
+                presidentEmail={branding.presidentEmail || branding.contactEmail}
+                onReload={loadAllAdminData}
+              />
+            )}
+
             {activeTab === "website_contents" && isSuperAdmin && (
               <WebsiteContentsTab
                 branding={branding}
@@ -604,18 +645,23 @@ export const AdminDashboard = () => {
         isOpen={isScannerOpen}
         onClose={() => setIsScannerOpen(false)}
         events={events}
+        payments={payments}
         initialEventId={scannerEventId}
         onCheckInSuccess={() => loadAllAdminData()}
+        onInspectPayment={(pay) =>
+          setInspectingPayment(pay ? { ...pay, isReadOnly: false } : null)
+        }
       />
 
       <PaymentInspectModal
         payment={inspectingPayment}
         readOnly={Boolean(inspectingPayment?.isReadOnly)}
+        emailStatus={emailStatus}
         onClose={() => setInspectingPayment(null)}
         onDecisionSuccess={(res) => {
           setDashboardError("");
           setDashboardSuccess("");
-          if (res?.emailError) {
+          if (res?.emailError && !res?.emailSkipped) {
             setDashboardError(
               `Payment status updated, but participant email failed: ${res.emailError}${
                 res.emailHint ? ` (${res.emailHint})` : ""

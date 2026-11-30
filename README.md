@@ -2,7 +2,7 @@
 
 Official full-stack web application for **ACES KBTCOE** (*Association of Computer Engineering Students'*), Department of Computer Engineering, MVPS's K.B.T. College of Engineering, Nashik.
 
-Built as a streamlined, production-ready club operations and event management platform with frictionless guest event registration, UPI proof verification, automated QR ticket emails, live camera QR check-in, past event revenue archives, hierarchical team management, gallery albums with Google Drive links, and direct visitor-to-President contact email routing.
+Built as a streamlined, production-ready club operations and event management platform with frictionless guest event registration, UPI proof verification (with both email-based and instant without-email confirmation), browser-cached QR passes (retained until the day after the event date), live camera QR check-in with payment verification alerts, past event revenue archives, hierarchical team management, gallery albums with Google Drive links, and a shared visitor-to-committee Dashboard Inbox + optional President email alerts.
 
 ---
 
@@ -13,16 +13,16 @@ Built as a streamlined, production-ready club operations and event management pl
   - View dynamically managed **Staff / Faculty Coordinator & President** highlights on Homepage and full committee hierarchy on `/team`.
   - Browse upcoming & concluded events with A4 posters and instant 3-step registration (no student signup/login required).
   - Submit UPI UTR references and payment receipt screenshots (`JPG, JPEG, PNG, WEBP`) for paid events — backed up persistently in MongoDB & synced directly to the club Gmail's Google Drive for permanent audit retention.
-  - Receive automated registration confirmation emails with an embedded QR entry pass and official WhatsApp group invite link.
-  - Submit visitor inquiries on `/contact` (stored in MongoDB and automatically emailed to the ACES President with visitor `Reply-To`).
+  - Access event QR entry passes right on screen and cached in the browser until the day after the event date (plus receive automated QR pass emails when Nodemailer SMTP is enabled & port is open).
+  - Submit visitor inquiries on `/contact` (posted immediately to the shared **Superadmin & Event Admin Dashboard Inbox**, and emailed to the ACES President when SMTP is active).
   - Explore past event galleries with an interactive smooth sliding photo carousel, fullscreen lightbox, and Google Drive high-res links on `/gallery`.
 - **Event Admin (`ADMIN` role):**
-  - Scoped exclusively to event operations: **Live Events Desk**, **Past Events Archive**, and **Event Gallery** management.
-  - Create/edit/delete events (with A4 poster flyers and UPI payment QR uploads), verify/reject UPI payments, scan participant QR passes via camera/image upload/manual ID, export attendee & verified payment CSVs, close & lock completed events, and manage gallery albums + Drive links.
+  - Scoped to event operations & committee inquiries: **Live Events Desk**, **Past Events Archive**, **Event Gallery**, and **Messages / Inbox**.
+  - Create/edit/delete events (with A4 poster flyers and UPI payment QR uploads), verify/reject UPI payments **with or without email**, scan participant QR passes via camera/image upload/manual ID with live **Payment Verified / Alert** indicators, export attendee & verified payment CSVs, close & lock completed events, view/resolve visitor messages, and manage gallery albums + Drive links.
 - **Superadmin (`SUPER_ADMIN` role):**
   - Complete platform access across all Event Admin tools **plus**:
     - **Team Hierarchy Builder:** Add, edit, reorder, and publish faculty advisors, President, Vice Presidents, Execution Leads, and Committee Members directly (including setting the President's email ID for contact notifications).
-    - **Website Contents CMS & Admin Access:** Live upload official club logo (`JPG, PNG, WEBP, SVG`) and main hero/group photo, edit club info/contact details/President inquiry inbox email, configure optional Gmail SMTP settings, and create/delete `ADMIN` or `SUPER_ADMIN` logins.
+    - **Website Contents CMS & Admin Access:** Live upload official club logo (`JPG, PNG, WEBP, SVG`) and main hero/group photo, edit club info/contact details/President inquiry inbox email, toggle **Nodemailer SMTP ON/OFF** & test port availability (`587`/`465`), configure independent Google Drive audit backups, and create/delete `ADMIN` or `SUPER_ADMIN` logins.
 
 ---
 
@@ -40,7 +40,7 @@ Built as a streamlined, production-ready club operations and event management pl
 - **Request Logging:** **Morgan** (`morgan`) HTTP request logger active in both development (`dev` format) and production (`:remote-addr - :method :url :status :res[content-length] - :response-time ms [:date[iso]]`)
 - **Request Validation:** Joi schemas (`joi`) across all write routes + MongoDB `ObjectId` parameter checks + centralized Express error handling
 - **Security & Auth:** `bcryptjs`, `jsonwebtoken`, `cookie-parser`, `cors`, `dotenv`, `SUPER_ADMIN`/`ADMIN` RBAC guards, HTTP security headers, and sliding-window rate limiting on login/contact/registration routes
-- **Email, Uploads & QR Delivery:** `nodemailer` SMTP, `multer` memory storage (`cloudinary` CDN or local `uploads/` fallback), automatic QR entry pass generation (`qrcode`), MongoDB binary proof backup, and Gmail Google Drive audit archiving (`backend/utils/googleDriveService.js`)
+- **Email, Uploads & QR Delivery:** `nodemailer` SMTP (with Admin ON/OFF switch, fast TCP port availability probe, and clean No-Email fallback mode), `multer` memory storage (`cloudinary` CDN or local `uploads/` fallback), automatic QR entry pass generation (`qrcode`), MongoDB binary proof backup, and independent Gmail Google Drive audit archiving (`backend/utils/googleDriveService.js`)
 
 > **Production Dependency Footprint:** All unused UI libraries (`@mui/*`, `leaflet`, `canvas-confetti`, etc.) and dead `activities` / `membership` / `multer-storage-cloudinary` modules have been removed so production installs stay fast and minimal.
 
@@ -89,7 +89,7 @@ ACES-Website/
 
 ### 2. Environment Setup
 Create environment files from the templates:
-- Copy `backend/.env.example` to `backend/.env` and update `MONGODB_URI`, `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, and (for live email delivery) `SMTP_USER` / `SMTP_PASS`.
+- Copy `backend/.env.example` to `backend/.env` and update `MONGODB_URI`, `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, and (if enabling live SMTP email) `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, or set `SMTP_ENABLED=false` to operate cleanly without outbound email.
 - Optionally copy `frontend/.env.example` to `frontend/.env` (the default Vite dev server proxies `/api` and `/uploads` cleanly to `http://localhost:5000`).
 
 ### 3. Install Dependencies

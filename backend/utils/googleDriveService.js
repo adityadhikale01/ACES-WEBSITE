@@ -8,7 +8,10 @@ export async function getGoogleDriveConfig() {
   let scriptUrl = process.env.GOOGLE_DRIVE_APPS_SCRIPT_URL || '';
   let webhookSecret = process.env.GOOGLE_DRIVE_WEBHOOK_SECRET || '';
   let folderId = process.env.GOOGLE_DRIVE_FOLDER_ID || '';
-  let gmailAccount = process.env.SMTP_USER || 'aces.kbtcoe@gmail.com';
+  let gmailAccount =
+    process.env.GOOGLE_DRIVE_OWNER_EMAIL ||
+    process.env.SMTP_USER ||
+    'aces.kbtcoe@gmail.com';
 
   const oauthClientId = process.env.GOOGLE_DRIVE_CLIENT_ID || '';
   const oauthClientSecret = process.env.GOOGLE_DRIVE_CLIENT_SECRET || '';
@@ -17,7 +20,8 @@ export async function getGoogleDriveConfig() {
   try {
     const emailDoc = await SiteContent.findOne({ key: 'email_settings' });
     if (emailDoc?.data) {
-      if (emailDoc.data.smtpUser) gmailAccount = emailDoc.data.smtpUser;
+      if (emailDoc.data.driveOwnerEmail) gmailAccount = emailDoc.data.driveOwnerEmail;
+      else if (emailDoc.data.smtpUser) gmailAccount = emailDoc.data.smtpUser;
       if (emailDoc.data.googleDriveScriptUrl) scriptUrl = emailDoc.data.googleDriveScriptUrl;
       if (emailDoc.data.googleDriveWebhookSecret) webhookSecret = emailDoc.data.googleDriveWebhookSecret;
       if (emailDoc.data.googleDriveFolderId) folderId = emailDoc.data.googleDriveFolderId;

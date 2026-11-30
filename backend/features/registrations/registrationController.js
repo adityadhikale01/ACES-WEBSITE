@@ -339,46 +339,66 @@ export const registerForEvent = async (req, res, next) => {
     }));
   }
 
-  const emailDelivered = !isPaid ? Boolean(emailResult?.success) : false;
-  const emailError = !isPaid && emailResult && !emailResult.success ? (emailResult.userMessage || emailResult.error) : null;
-  const emailHint = !isPaid && emailResult && !emailResult.success ? (emailResult.hint || null) : null;
+  const emailSkipped = !isPaid ? Boolean(emailResult?.skipped) : false;
+  const emailDelivered = !isPaid ? Boolean(emailResult?.success && !emailSkipped) : false;
+  const emailError =
+    !isPaid && emailResult && !emailResult.success && !emailSkipped
+      ? emailResult.userMessage || emailResult.error
+      : null;
+  const emailHint = !isPaid && emailError ? emailResult.hint || null : null;
 
   res.status(201).json({
     success: true,
     message: isPaid
-      ? 'Registration and payment proof received! Your Event Entry Pass will be sent to your email after Admin verification.'
+      ? 'Registration and payment proof received! Your pass status is saved on this device and your QR Entry Pass unlocks here once verified by an Admin.'
       : emailError
       ? `Registration confirmed! Save your QR pass below (confirmation email failed: ${emailError}).`
-      : 'Successfully registered for event! Your Event Pass QR has been sent to your email.',
+      : emailDelivered
+      ? 'Successfully registered for event! Your Event Pass QR is ready below and has been sent to your email.'
+      : 'Successfully registered for event! Your Event Entry Pass & QR Code are ready below.',
     registration,
     ticketId,
     whatsappGroupUrl,
     confirmedCount,
     emailDelivered: !isPaid ? emailDelivered : null,
+    emailSkipped: !isPaid ? emailSkipped : null,
     emailError,
     emailHint,
   });
 };
 
 /**
- * Public device pass/status lookup by (eventId, ticketId) stored locally on that browser/device.
+ * Public device pass/status lookup by (eventId + ticketId) or verified recovery (eventId + email + phone).
  * Keeps private student lists protected while letting registered devices display current Pass or Verification status.
  */
 export const getRegistrationStatusByDevice = async (req, res, next) => {
-  const { eventId, ticketId } = req.query;
+  const { eventId, ticketId, email, phone } = req.query;
   if (!eventId || !String(eventId).match(/^[0-9a-fA-F]{24}$/)) {
     return next(new AppError('Valid eventId is required.', 400));
   }
-  if (!ticketId || !String(ticketId).trim()) {
-    return next(new AppError('ticketId is required.', 400));
-  }
 
-  const normalizedTicket = String(ticketId).trim().toUpperCase();
-  const registration = await Registration.findOne({
-    eventId,
-    ticketId: normalizedTicket,
-    status: { $ne: 'CANCELLED' },
-  }).populate('eventId', 'title slug venue isPaid whatsappGroupUrl whatsappLink');
+  let registration = null;
+
+  if (ticketId && String(ticketId).trim()) {
+    const normalizedTicket = String(ticketId).trim().toUpperCase();
+    registration = await Registration.findOne({
+      eventId,
+      ticketId: normalizedTicket,
+      status: { $ne: 'CANCELLED' },
+    }).populate('eventId', 'title slug venue isPaid startDate endDate timeString whatsappGroupUrl whatsappLink');
+  } else if (email && phone && String(phone).replace(/\D/g, '').length >= 6) {
+    const cleanEmail = String(email).trim().toLowerCase();
+    const digits = String(phone).replace(/\D/g, '');
+    const lastDigits = digits.slice(-8);
+    const candidates = await Registration.find({
+      eventId,
+      email: cleanEmail,
+      status: { $ne: 'CANCELLED' },
+    }).populate('eventId', 'title slug venue isPaid startDate endDate timeString whatsappGroupUrl whatsappLink');
+    registration = candidates.find((c) => String(c.phone || '').replace(/\D/g, '').endsWith(lastDigits)) || null;
+  } else {
+    return next(new AppError('Provide either ticketId or registered email + phone number.', 400));
+  }
 
   if (!registration) {
     return res.status(200).json({
@@ -408,9 +428,11 @@ export const getRegistrationStatusByDevice = async (req, res, next) => {
       ticketId: registration.ticketId,
       fullName: registration.fullName || registration.name,
       email: registration.email,
+      phone: registration.phone || '',
       status: registration.status,
       paymentStatus: registration.paymentStatus,
       isPaidEvent: Boolean(ev?.isPaid ?? registration.isPaidEvent),
+      amountDue: registration.amountDue || 0,
       groupName: registration.groupName || '',
       attended: Boolean(registration.attended),
       utrReference: registration.utrReference || '',
@@ -607,12 +629,46 @@ export const scanAttendanceCheckIn = async (req, res, next) => {
   const eventStatus = registration.eventId?.status;
   const attendeeName = registration.fullName || registration.name || 'Participant';
 
+  const isPaidEvent = Boolean(registration.isPaidEvent || registration.eventId?.isPaid);
+  const rawPaymentStatus = String(
+    registration.paymentStatus || (isPaidEvent ? 'PROOF_SUBMITTED' : 'FREE')
+  ).toUpperCase();
+  const paymentVerified = !isPaidEvent
+    ? true
+    : ['VERIFIED', 'PAYMENT_VERIFIED'].includes(rawPaymentStatus);
+  const paymentLabelMap = {
+    FREE: 'Free Event Pass (OK)',
+    NOT_APPLICABLE: 'Free Event Pass (OK)',
+    VERIFIED: 'Payment Verified (OK)',
+    PAYMENT_VERIFIED: 'Payment Verified (OK)',
+    PROOF_SUBMITTED: 'Payment Pending Verification',
+    PAYMENT_SUBMITTED: 'Payment Pending Verification',
+    AWAITING_PAYMENT: 'Awaiting Payment Proof',
+    REJECTED: 'Payment Rejected',
+    PAYMENT_FAILED: 'Payment Failed',
+  };
+  const amountPaise =
+    registration.amountDue || registration.eventId?.fee || registration.eventId?.feeAmountInPaise || 0;
+  const paymentCheck = {
+    isPaidEvent,
+    paymentStatus: rawPaymentStatus,
+    paymentStatusLabel: paymentLabelMap[rawPaymentStatus] || rawPaymentStatus,
+    paymentVerified,
+    paymentAlert: !paymentVerified,
+    amountInPaise: amountPaise,
+    amountRupees: (amountPaise / 100).toFixed(2),
+    utrReference: registration.utrReference || '',
+    paymentSubmissionId: registration.paymentSubmissionId || null,
+  };
+
   if (['CLOSED', 'COMPLETED'].includes(eventStatus)) {
     return res.status(400).json({
       success: false,
       message: `Attendance scanning is locked because "${eventTitle}" is ${eventStatus}.`,
       registration,
       eventTitle,
+      paymentCheck,
+      paymentAlert: paymentCheck.paymentAlert,
     });
   }
 
@@ -622,14 +678,17 @@ export const scanAttendanceCheckIn = async (req, res, next) => {
       message: `Registration for ${attendeeName} was cancelled and cannot check in.`,
       registration,
       eventTitle,
+      paymentCheck,
+      paymentAlert: paymentCheck.paymentAlert,
     });
   }
 
-  const requiresPayment = Boolean(registration.isPaidEvent || registration.eventId?.isPaid);
-  if (requiresPayment && !['VERIFIED', 'PAYMENT_VERIFIED'].includes(registration.paymentStatus)) {
+  if (!paymentVerified) {
     return res.status(400).json({
       success: false,
-      message: `Payment not confirmed for ${attendeeName} (${registration.paymentStatus}). Admin must verify payment before entry check-in.`,
+      paymentAlert: true,
+      paymentCheck,
+      message: `ALERT: Payment NOT Verified (${paymentCheck.paymentStatusLabel}) for ${attendeeName}. Entry blocked until payment is verified by an Admin!`,
       registration,
       eventTitle,
     });
@@ -641,6 +700,8 @@ export const scanAttendanceCheckIn = async (req, res, next) => {
       success: true,
       alreadyCheckedIn: true,
       newlyCheckedIn: false,
+      paymentAlert: false,
+      paymentCheck,
       message: `⚠️ ${attendeeName} was ALREADY checked in!`,
       checkedInAt: registration.attendanceMarkedAt,
       checkedInBy: registration.attendanceMarkedBy || 'Desk Admin',
@@ -660,6 +721,8 @@ export const scanAttendanceCheckIn = async (req, res, next) => {
     success: true,
     alreadyCheckedIn: false,
     newlyCheckedIn: true,
+    paymentAlert: false,
+    paymentCheck,
     message: eventMismatchNotice
       ? `✓ Attendance confirmed for ${attendeeName}! (${eventMismatchNotice})`
       : `✓ Attendance confirmed for ${attendeeName}!`,

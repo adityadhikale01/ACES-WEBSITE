@@ -65,17 +65,17 @@ Complete every security step below **before** opening the production site to stu
    - `CLOUDINARY_API_SECRET`
 3. Set all three variables in `backend/.env` (or cloud provider env dashboard). The backend automatically detects them via `backend/config/cloudinary.js` and streams all uploaded files permanently to Cloudinary CDN instead of local disk.
 
-### C. Gmail SMTP (Automated Entry Pass, Payment & President Contact Emails)
-The ACES backend sends transactional emails for:
-- Free event registrations (HTML dossier + QR pass PNG + WhatsApp group link)
-- Paid event UPI verification approvals & rejections
-- Visitor inquiries submitted on `/contact` (routed directly to the ACES President's email ID with visitor `Reply-To`)
+### C. Nodemailer SMTP Email Delivery & Optional No-Email Mode
+The ACES backend uses **Nodemailer SMTP** (`backend/utils/emailService.js`) with an integrated **Admin ON/OFF Toggle** and **live SMTP TCP port availability probe** (`587` / `465`):
+- **When SMTP is ON & Port Open:** Sends rich HTML confirmation emails with inline QR entry passes, paid UPI approval/rejection notices, and President contact alerts.
+- **When SMTP is OFF or Port Blocked (e.g. Render Free outbound SMTP restrictions):** Automatically operates cleanly without email — registrations immediately render & cache QR passes on the browser until after the event day, payments can be verified **without email**, visitor messages go straight to the shared **Superadmin & Event Admin Dashboard Inbox**, and Admin **Send Email** buttons are safely disabled.
 
-To enable real email delivery with Gmail:
-1. Enable **2-Step Verification** on the official ACES Gmail account (`aces.kbtcoe@gmail.com` or dedicated club mailer account).
-2. Open [Google App Passwords](https://myaccount.google.com/apppasswords), generate a 16-character App Password named `ACES Website`.
-3. Set in backend environment variables (or configure live inside **Admin Panel -> Website Contents -> Event Ticket Confirmation Email Sender**):
+To enable live Gmail SMTP delivery:
+1. Enable **2-Step Verification** on the club Gmail account (`aces.kbtcoe@gmail.com`).
+2. Generate a 16-character **Google App Password** at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords).
+3. Configure in `backend/.env` or inside **Admin Panel -> Website Contents -> Email Service & SMTP Control**:
    ```env
+   SMTP_ENABLED=true
    SMTP_HOST=smtp.gmail.com
    SMTP_PORT=587
    SMTP_USER=aces.kbtcoe@gmail.com
@@ -83,7 +83,7 @@ To enable real email delivery with Gmail:
    EMAIL_FROM="ACES KBTCOE" <aces.kbtcoe@gmail.com>
    REPLY_TO=aces.kbtcoe@gmail.com
    ```
-4. Test email delivery right from **Website Contents** via `POST /api/v1/content/send-test-email`.
+4. Click **Test Port** and **Save & Verify SMTP Settings** in Website Contents. If your host blocks outbound SMTP ports, simply click **Turn SMTP OFF** — all website operations continue with zero errors.
 
 ---
 
@@ -178,11 +178,14 @@ If you prefer OAuth2 REST API uploads directly from Node.js (`backend/utils/goog
   CLOUDINARY_CLOUD_NAME=<your-cloud-name>
   CLOUDINARY_API_KEY=<your-api-key>
   CLOUDINARY_API_SECRET=<your-api-secret>
+  SMTP_ENABLED=true
   SMTP_HOST=smtp.gmail.com
   SMTP_PORT=587
-  SMTP_USER=<your-smtp-email>
-  SMTP_PASS=<your-app-password>
+  SMTP_USER=aces.kbtcoe@gmail.com
+  SMTP_PASS=<your-16-char-google-app-password>
   EMAIL_FROM="ACES KBTCOE" <aces.kbtcoe@gmail.com>
+  REPLY_TO=aces.kbtcoe@gmail.com
+  GOOGLE_DRIVE_OWNER_EMAIL=aces.kbtcoe@gmail.com
   ```
 
 #### Step 2 — Deploy Frontend (`frontend/`) on Vercel or Netlify

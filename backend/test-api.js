@@ -511,7 +511,7 @@ async function runTests() {
       'Admin can delete a closed/past-date event anytime (200)'
     );
 
-    // 18. Visitor Contact Message -> Email Dispatched to Club President
+    // 18. Visitor Contact Message -> Saved to Shared Admin & Superadmin Dashboard Inbox (+ Optional President Email)
     const contactRes = await fetch(`${baseUrl}/api/v1/contact`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -526,11 +526,32 @@ async function runTests() {
     assert(
       contactRes.status === 201 &&
         contactData.success === true &&
-        contactData.emailDelivered === true &&
+        contactData.savedToDashboard === true &&
         !!contactData.notifiedEmail &&
         !!contactData.data?.id,
-      `Visitor contact message saved and routed to President email (${contactData.notifiedEmail})`
+      `Visitor contact message saved to Dashboard Inbox cleanly (${contactData.notifiedEmail})`
     );
+
+    const [superInboxRes, adminInboxRes] = await Promise.all([
+      fetch(`${baseUrl}/api/v1/contact`, { headers: { Authorization: `Bearer ${superToken}` } }),
+      fetch(`${baseUrl}/api/v1/contact`, { headers: { Authorization: `Bearer ${eventAdminToken}` } }),
+    ]);
+    const superInboxData = await superInboxRes.json();
+    const adminInboxData = await adminInboxRes.json();
+    assert(
+      superInboxRes.status === 200 &&
+        adminInboxRes.status === 200 &&
+        superInboxData.messages?.some((m) => m._id === contactData.data.id) &&
+        adminInboxData.messages?.some((m) => m._id === contactData.data.id),
+      'Visitor contact message is visible in Admin Dashboard to BOTH Superadmin and Event Admin'
+    );
+
+    const resolveMsgRes = await fetch(`${baseUrl}/api/v1/contact/${contactData.data.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ isResolved: true, isRead: true, notes: 'Followed up by Event Admin' }),
+    });
+    assert(resolveMsgRes.status === 200, 'Event Admin can update & resolve visitor inbox inquiry cleanly');
     await ContactMessage.deleteMany({ email: 'aarav.visitor@example.com' });
 
     // 19. AdminDashboard-shaped Event Creation (empty slug / optional fields) & Update
@@ -746,24 +767,36 @@ async function runTests() {
     });
     const regStuBData = await regStuBRes.json();
 
-    // Unverified paid ticket MUST NOT pass QR scan check-in
+    // Unverified paid ticket MUST NOT pass QR scan check-in and MUST emit paymentAlert metadata
     const unverifiedScanRes = await fetch(`${baseUrl}/api/v1/registrations/scan-checkin`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
       body: JSON.stringify({ ticketId: stuATicket, eventId: countEvId }),
     });
-    assert(unverifiedScanRes.status === 400, 'QR Scanner rejects unverified paid registration before admin approval (400)');
+    const unverifiedScanData = await unverifiedScanRes.json();
+    assert(
+      unverifiedScanRes.status === 400 &&
+        unverifiedScanData.paymentAlert === true &&
+        unverifiedScanData.paymentCheck?.paymentVerified === false,
+      'QR Scanner blocks unverified paid pass and returns explicit paymentAlert & paymentStatus (400)'
+    );
 
-    // Device status lookup shows PROOF_SUBMITTED before approval
+    // Device status lookup shows PROOF_SUBMITTED before approval (and supports email+phone recovery)
     const devStatusPendingRes = await fetch(
       `${baseUrl}/api/v1/registrations/status?eventId=${countEvId}&ticketId=${stuATicket}`
     );
     const devStatusPendingData = await devStatusPendingRes.json();
+    const devRecoverRes = await fetch(
+      `${baseUrl}/api/v1/registrations/status?eventId=${countEvId}&email=${encodeURIComponent(paidStuAEmail)}&phone=9876500001`
+    );
+    const devRecoverData = await devRecoverRes.json();
     assert(
       devStatusPendingRes.status === 200 &&
         devStatusPendingData.registered === true &&
-        devStatusPendingData.registration?.paymentStatus === 'PROOF_SUBMITTED',
-      'Public device status endpoint accurately reports PROOF_SUBMITTED before confirmation'
+        devStatusPendingData.registration?.paymentStatus === 'PROOF_SUBMITTED' &&
+        devRecoverRes.status === 200 &&
+        devRecoverData.registration?.ticketId === stuATicket,
+      'Public device status & email+phone pass recovery report accurate PROOF_SUBMITTED status'
     );
 
     // Fetch payments queue for countEvId
@@ -774,17 +807,41 @@ async function runTests() {
     const stuAPayId = countPayQData.payments?.find((p) => p.utrNumber === '411111111111')?._id;
     const stuBPayId = countPayQData.payments?.find((p) => p.utrNumber === '422222222222')?._id;
 
-    // Admin verifies Student A & rejects Student B
-    await fetch(`${baseUrl}/api/v1/payments/admin/${stuAPayId}/verify`, {
+    // Admin verifies Student A WITHOUT sending email (sendEmail: false) & rejects Student B without email
+    const noEmailVerifyRes = await fetch(`${baseUrl}/api/v1/payments/admin/${stuAPayId}/verify`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
-      body: JSON.stringify({ status: 'VERIFIED' }),
+      body: JSON.stringify({ status: 'VERIFIED', sendEmail: false }),
     });
+    const noEmailVerifyData = await noEmailVerifyRes.json();
+    assert(
+      noEmailVerifyRes.status === 200 &&
+        noEmailVerifyData.verifiedWithoutEmail === true &&
+        noEmailVerifyData.emailSkipped === true &&
+        noEmailVerifyData.emailDelivered === false,
+      'Admin can verify paid registration cleanly WITHOUT sending email'
+    );
+
     await fetch(`${baseUrl}/api/v1/payments/admin/${stuBPayId}/verify`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
-      body: JSON.stringify({ status: 'REJECTED', rejectionReason: 'Invalid UTR screenshot' }),
+      body: JSON.stringify({ status: 'REJECTED', sendEmail: false, rejectionReason: 'Invalid UTR screenshot' }),
     });
+
+    // Verified paid pass now passes QR scan check-in with paymentVerified=true (OK)
+    const verifiedScanRes = await fetch(`${baseUrl}/api/v1/registrations/scan-checkin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ ticketId: stuATicket, eventId: countEvId }),
+    });
+    const verifiedScanData = await verifiedScanRes.json();
+    assert(
+      verifiedScanRes.status === 200 &&
+        verifiedScanData.newlyCheckedIn === true &&
+        verifiedScanData.paymentAlert === false &&
+        verifiedScanData.paymentCheck?.paymentVerified === true,
+      'QR Scanner confirms paid participant entry with paymentVerified=true after no-email approval'
+    );
 
     const evCheckAfterVerify = await fetch(`${baseUrl}/api/v1/events/${countEvId}`);
     const evCheckAfterData = await evCheckAfterVerify.json();
@@ -827,31 +884,95 @@ async function runTests() {
       headers: { Authorization: `Bearer ${eventAdminToken}` },
     });
 
-    // 22. Email Config Validator & Diagnostic Status Endpoint
+    // 22. Nodemailer SMTP ON/OFF Toggle, Port Reachability & Config Validators
     const emailStatusRes = await fetch(`${baseUrl}/api/v1/content/email-status`, {
-      headers: { Authorization: `Bearer ${superToken}` },
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
     });
     const emailStatusData = await emailStatusRes.json();
     assert(
-      emailStatusRes.status === 200 && typeof emailStatusData.mode === 'string',
-      `Email health status endpoint reports active mode (${emailStatusData.mode})`
+      emailStatusRes.status === 200 && emailStatusData.provider === 'nodemailer' && typeof emailStatusData.available === 'boolean',
+      `Email health status reports Nodemailer SMTP mode (${emailStatusData.mode}) cleanly for Admins & Superadmin`
     );
 
-    const badEmailCfgRes = await fetch(`${baseUrl}/api/v1/content/email_settings`, {
+    const badSmtpUserRes = await fetch(`${baseUrl}/api/v1/content/email_settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
       body: JSON.stringify({
         data: {
-          smtpUser: 'aces.kbtcoe@gmail.com',
-          smtpPass: '',
-          clearSmtpPass: true,
+          smtpEnabled: true,
+          smtpUser: 'not-a-valid-email',
+          smtpPass: 'abcdefghijklmnop',
         },
       }),
     });
-    const badEmailCfgData = await badEmailCfgRes.json();
     assert(
-      badEmailCfgRes.status === 400 && !!badEmailCfgData.message,
-      'Email validator rejects partial SMTP credentials (user without password) with clear explanation'
+      badSmtpUserRes.status === 400,
+      'SMTP validator rejects malformed sender email cleanly (400)'
+    );
+
+    const closedPortProbeRes = await fetch(`${baseUrl}/api/v1/content/check-smtp-port`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+      body: JSON.stringify({
+        smtpHost: '127.0.0.1',
+        smtpPort: 65432,
+      }),
+    });
+    const closedPortProbeData = await closedPortProbeRes.json();
+    assert(
+      closedPortProbeRes.status === 200 && closedPortProbeData.available === false,
+      'SMTP TCP port reachability probe cleanly detects unavailable/blocked port (65432)'
+    );
+
+    // Save current email_settings snapshot so we restore cleanly after testing SMTP OFF toggle
+    const origEmailCfgRes = await fetch(`${baseUrl}/api/v1/content/email_settings`, {
+      headers: { Authorization: `Bearer ${superToken}` },
+    });
+    const origEmailCfgData = (await origEmailCfgRes.json()).data || {};
+
+    const smtpOffRes = await fetch(`${baseUrl}/api/v1/content/email_settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+      body: JSON.stringify({
+        data: {
+          smtpEnabled: false,
+        },
+      }),
+    });
+    const smtpOffData = await smtpOffRes.json();
+    assert(
+      smtpOffRes.status === 200 &&
+        smtpOffData.emailStatus?.smtpEnabled === false &&
+        smtpOffData.emailStatus?.available === false &&
+        smtpOffData.emailStatus?.mode === 'disabled',
+      'Superadmin can turn SMTP OFF cleanly (available=false, mode=disabled)'
+    );
+
+    const testEmailWhileOffRes = await fetch(`${baseUrl}/api/v1/content/send-test-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+      body: JSON.stringify({ to: 'aces.kbtcoe@gmail.com' }),
+    });
+    assert(
+      testEmailWhileOffRes.status === 400,
+      'Test Email dispatch is strictly blocked when SMTP service is OFF / unavailable (400)'
+    );
+
+    // Restore prior SMTP toggle state (preserving existing saved credentials without wiping)
+    const restoreSmtpRes = await fetch(`${baseUrl}/api/v1/content/email_settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+      body: JSON.stringify({
+        data: {
+          smtpEnabled: true,
+          smtpHost: origEmailCfgData.smtpHost || 'smtp.gmail.com',
+          smtpPort: origEmailCfgData.smtpPort || 587,
+        },
+      }),
+    });
+    assert(
+      restoreSmtpRes.status === 200,
+      'Superadmin can restore SMTP ON state cleanly without losing saved settings'
     );
 
     console.log('\n======================================================');

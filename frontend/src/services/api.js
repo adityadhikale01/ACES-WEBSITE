@@ -60,6 +60,10 @@ export async function request(endpoint, options = {}) {
     if (data.hint) err.hint = data.hint;
     if (data.code) err.code = data.code;
     if (data.technicalError) err.technicalError = data.technicalError;
+    if (data.registration) err.registration = data.registration;
+    if (data.paymentCheck) err.paymentCheck = data.paymentCheck;
+    if (data.paymentAlert !== undefined) err.paymentAlert = data.paymentAlert;
+    if (data.eventTitle) err.eventTitle = data.eventTitle;
     throw err;
   }
 
@@ -106,8 +110,13 @@ export const api = {
         body: isForm ? body : JSON.stringify(body),
       });
     },
-    getDeviceStatus: (eventId, ticketId) =>
-      request(`/registrations/status?eventId=${encodeURIComponent(eventId)}&ticketId=${encodeURIComponent(ticketId)}`),
+    getDeviceStatus: (eventId, ticketId, extras = {}) => {
+      const q = new URLSearchParams({ eventId });
+      if (ticketId) q.append('ticketId', ticketId);
+      if (extras.email) q.append('email', extras.email);
+      if (extras.phone) q.append('phone', extras.phone);
+      return request(`/registrations/status?${q.toString()}`);
+    },
     getAttendees: (eventId) => request(`/registrations/event/${eventId}`),
     updateAttendance: (id, status) =>
       request(`/registrations/${id}/attendance`, { method: 'PATCH', body: JSON.stringify({ status }) }),
@@ -206,15 +215,26 @@ export const api = {
       request(`/gallery/albums/${albumId}/media/${mediaId}`, { method: 'DELETE' }),
   },
 
-  // Contact
+  // Contact (Public submission + Admin/Superadmin shared inbox)
   contact: {
     submit: (body) => request('/contact', { method: 'POST', body: JSON.stringify(body) }),
+    getAll: (resolved) => {
+      const q = resolved !== undefined ? `?resolved=${resolved}` : '';
+      return request(`/contact${q}`);
+    },
+    updateStatus: (id, body) =>
+      request(`/contact/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    delete: (id) => request(`/contact/${id}`, { method: 'DELETE' }),
   },
 
-  // Website Contents CMS (Superadmin only)
+  // Website Contents CMS (Superadmin edits + Admin read-only status)
   content: {
     get: (key) => request(`/content/${key}`),
-    getEmailStatus: () => request('/content/email-status'),
+    getPublicEmailStatus: () => request('/content/public-email-status'),
+    getEmailStatus: (fresh = false) =>
+      request(`/content/email-status${fresh ? '?fresh=1' : ''}`),
+    checkSmtpPort: (body) =>
+      request('/content/check-smtp-port', { method: 'POST', body: JSON.stringify(body) }),
     update: (key, data) => request(`/content/${key}`, { method: 'PUT', body: JSON.stringify({ data }) }),
     uploadImage: (formData, type) =>
       request(`/content/upload-image${type ? `?type=${type}` : ''}`, { method: 'POST', body: formData }),
