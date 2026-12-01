@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import {
   Calendar,
@@ -18,15 +18,17 @@ import {
 import { useAuth } from "../../auth/authContext.jsx";
 import { api } from "../../services/api.js";
 import { formatLocalDateTimeInput } from "../../utils/formValidation.js";
+import RouteLoadingFallback from "../../components/Layout/RouteLoadingFallback.jsx";
 
 import EventsDeskView from "./components/EventsDeskView.jsx";
-import TeamHierarchyTab from "./components/TeamHierarchyTab.jsx";
-import EventGalleryTab from "./components/EventGalleryTab.jsx";
-import WebsiteContentsTab from "./components/WebsiteContentsTab.jsx";
-import ContactMessagesTab from "./components/ContactMessagesTab.jsx";
-import EventFormModal from "./components/EventFormModal.jsx";
-import QrScannerModal from "./components/QrScannerModal.jsx";
-import PaymentInspectModal from "./components/PaymentInspectModal.jsx";
+
+const TeamHierarchyTab = lazy(() => import("./components/TeamHierarchyTab.jsx"));
+const EventGalleryTab = lazy(() => import("./components/EventGalleryTab.jsx"));
+const WebsiteContentsTab = lazy(() => import("./components/WebsiteContentsTab.jsx"));
+const ContactMessagesTab = lazy(() => import("./components/ContactMessagesTab.jsx"));
+const EventFormModal = lazy(() => import("./components/EventFormModal.jsx"));
+const QrScannerModal = lazy(() => import("./components/QrScannerModal.jsx"));
+const PaymentInspectModal = lazy(() => import("./components/PaymentInspectModal.jsx"));
 
 const DEFAULT_EVENT_FORM = {
   title: "",
@@ -156,7 +158,9 @@ export const AdminDashboard = () => {
 
   // Modals
   const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [scannerActivated, setScannerActivated] = useState(false);
   const [scannerEventId, setScannerEventId] = useState("ALL");
+  const [attendeesRefreshKey, setAttendeesRefreshKey] = useState(0);
   const [inspectingPayment, setInspectingPayment] = useState(null);
   const [galleryPrefillEvent, setGalleryPrefillEvent] = useState(null);
   const [dashboardError, setDashboardError] = useState("");
@@ -540,139 +544,161 @@ export const AdminDashboard = () => {
             Loading ACES Control Panel...
           </div>
         ) : (
-          <div className="min-h-[500px]">
-            {activeTab === "live_events" && (
-              <EventsDeskView
-                mode="live"
-                events={events}
-                payments={payments}
-                driveStatus={driveStatus}
-                onReloadAll={loadAllAdminData}
-                onCreateEvent={openCreateEvent}
-                onEditEvent={openEditEvent}
-                onDeleteEvent={handleDeleteEvent}
-                onToggleStatus={handleToggleEventStatus}
-                onOpenScanner={(evId) => {
-                  setScannerEventId(evId || "ALL");
-                  setIsScannerOpen(true);
-                }}
-                onInspectPayment={(pay, isReadOnly) =>
-                  setInspectingPayment(pay ? { ...pay, isReadOnly: Boolean(isReadOnly) } : null)
-                }
-                selectedEventForDesk={selectedEventForDesk}
-                setSelectedEventForDesk={setSelectedEventForDesk}
-              />
-            )}
+          <Suspense fallback={<RouteLoadingFallback label="Loading admin module..." />}>
+            <div className="min-h-[500px]">
+              {activeTab === "live_events" && (
+                <EventsDeskView
+                  mode="live"
+                  events={events}
+                  payments={payments}
+                  driveStatus={driveStatus}
+                  onReloadAll={loadAllAdminData}
+                  onCreateEvent={openCreateEvent}
+                  onEditEvent={openEditEvent}
+                  onDeleteEvent={handleDeleteEvent}
+                  onToggleStatus={handleToggleEventStatus}
+                  onOpenScanner={(evId) => {
+                    setScannerEventId(evId || "ALL");
+                    setScannerActivated(true);
+                    setIsScannerOpen(true);
+                  }}
+                  onInspectPayment={(pay, isReadOnly) =>
+                    setInspectingPayment(pay ? { ...pay, isReadOnly: Boolean(isReadOnly) } : null)
+                  }
+                  selectedEventForDesk={selectedEventForDesk}
+                  setSelectedEventForDesk={setSelectedEventForDesk}
+                  attendeesRefreshKey={attendeesRefreshKey}
+                />
+              )}
 
-            {activeTab === "past_events" && (
-              <EventsDeskView
-                mode="past"
-                events={events}
-                payments={payments}
-                driveStatus={driveStatus}
-                onReloadAll={loadAllAdminData}
-                onCreateEvent={openCreateEvent}
-                onEditEvent={openEditEvent}
-                onDeleteEvent={handleDeleteEvent}
-                onToggleStatus={handleToggleEventStatus}
-                onOpenScanner={(evId) => {
-                  setScannerEventId(evId || "ALL");
-                  setIsScannerOpen(true);
-                }}
-                onInspectPayment={(pay, isReadOnly) =>
-                  setInspectingPayment(pay ? { ...pay, isReadOnly: Boolean(isReadOnly) } : null)
-                }
-                onCreateGalleryForEvent={(ev) => {
-                  setGalleryPrefillEvent(ev);
-                  setActiveTab("gallery");
-                  setSelectedEventForDesk(null);
-                }}
-                selectedEventForDesk={selectedEventForDesk}
-                setSelectedEventForDesk={setSelectedEventForDesk}
-              />
-            )}
+              {activeTab === "past_events" && (
+                <EventsDeskView
+                  mode="past"
+                  events={events}
+                  payments={payments}
+                  driveStatus={driveStatus}
+                  onReloadAll={loadAllAdminData}
+                  onCreateEvent={openCreateEvent}
+                  onEditEvent={openEditEvent}
+                  onDeleteEvent={handleDeleteEvent}
+                  onToggleStatus={handleToggleEventStatus}
+                  onOpenScanner={(evId) => {
+                    setScannerEventId(evId || "ALL");
+                    setScannerActivated(true);
+                    setIsScannerOpen(true);
+                  }}
+                  onInspectPayment={(pay, isReadOnly) =>
+                    setInspectingPayment(pay ? { ...pay, isReadOnly: Boolean(isReadOnly) } : null)
+                  }
+                  onCreateGalleryForEvent={(ev) => {
+                    setGalleryPrefillEvent(ev);
+                    setActiveTab("gallery");
+                    setSelectedEventForDesk(null);
+                  }}
+                  selectedEventForDesk={selectedEventForDesk}
+                  setSelectedEventForDesk={setSelectedEventForDesk}
+                  attendeesRefreshKey={attendeesRefreshKey}
+                />
+              )}
 
-            {activeTab === "team" && isSuperAdmin && (
-              <TeamHierarchyTab teamList={teamList} onReload={loadAllAdminData} />
-            )}
+              {activeTab === "team" && isSuperAdmin && (
+                <TeamHierarchyTab teamList={teamList} onReload={loadAllAdminData} />
+              )}
 
-            {activeTab === "gallery" && (
-              <EventGalleryTab
-                albums={albums}
-                events={events}
-                prefillEvent={galleryPrefillEvent}
-                onClearPrefill={() => setGalleryPrefillEvent(null)}
-                onReload={loadAllAdminData}
-              />
-            )}
+              {activeTab === "gallery" && (
+                <EventGalleryTab
+                  albums={albums}
+                  events={events}
+                  prefillEvent={galleryPrefillEvent}
+                  onClearPrefill={() => setGalleryPrefillEvent(null)}
+                  onReload={loadAllAdminData}
+                />
+              )}
 
-            {activeTab === "messages" && (
-              <ContactMessagesTab
-                messages={messages}
-                emailStatus={emailStatus}
-                presidentEmail={branding.presidentEmail || branding.contactEmail}
-                onReload={loadAllAdminData}
-              />
-            )}
+              {activeTab === "messages" && (
+                <ContactMessagesTab
+                  messages={messages}
+                  emailStatus={emailStatus}
+                  presidentEmail={branding.presidentEmail || branding.contactEmail}
+                  onReload={loadAllAdminData}
+                />
+              )}
 
-            {activeTab === "website_contents" && isSuperAdmin && (
-              <WebsiteContentsTab
-                branding={branding}
-                setBranding={setBranding}
-                usersList={usersList}
-                currentUserId={user?._id || user?.id}
-                emailSettings={emailSettings}
-                setEmailSettings={setEmailSettings}
-                onReload={loadAllAdminData}
-              />
-            )}
-          </div>
+              {activeTab === "website_contents" && isSuperAdmin && (
+                <WebsiteContentsTab
+                  branding={branding}
+                  setBranding={setBranding}
+                  usersList={usersList}
+                  currentUserId={user?._id || user?.id}
+                  emailSettings={emailSettings}
+                  setEmailSettings={setEmailSettings}
+                  onReload={loadAllAdminData}
+                />
+              )}
+            </div>
+          </Suspense>
         )}
       </div>
 
-      {/* Modals */}
-      <EventFormModal
-        isOpen={isEventModalOpen}
-        editingEventId={editingEventId}
-        eventForm={eventForm}
-        setEventForm={setEventForm}
-        onClose={() => setIsEventModalOpen(false)}
-        onSave={handleSaveEvent}
-        onDelete={handleDeleteEvent}
-      />
+      {/* Modals (Loaded On-Demand) */}
+      {isEventModalOpen && (
+        <Suspense fallback={null}>
+          <EventFormModal
+            isOpen={isEventModalOpen}
+            editingEventId={editingEventId}
+            eventForm={eventForm}
+            setEventForm={setEventForm}
+            onClose={() => setIsEventModalOpen(false)}
+            onSave={handleSaveEvent}
+            onDelete={handleDeleteEvent}
+          />
+        </Suspense>
+      )}
 
-      <QrScannerModal
-        isOpen={isScannerOpen}
-        onClose={() => setIsScannerOpen(false)}
-        events={events}
-        payments={payments}
-        initialEventId={scannerEventId}
-        onCheckInSuccess={() => loadAllAdminData()}
-        onInspectPayment={(pay) =>
-          setInspectingPayment(pay ? { ...pay, isReadOnly: false } : null)
-        }
-      />
+      {scannerActivated && (
+        <Suspense fallback={null}>
+          <QrScannerModal
+            isOpen={isScannerOpen}
+            onClose={() => setIsScannerOpen(false)}
+            events={events}
+            payments={payments}
+            initialEventId={scannerEventId}
+            onCheckInSuccess={() => {
+              setAttendeesRefreshKey((k) => k + 1);
+              loadAllAdminData();
+            }}
+            onInspectPayment={(pay) =>
+              setInspectingPayment(pay ? { ...pay, isReadOnly: false } : null)
+            }
+          />
+        </Suspense>
+      )}
 
-      <PaymentInspectModal
-        payment={inspectingPayment}
-        readOnly={Boolean(inspectingPayment?.isReadOnly)}
-        emailStatus={emailStatus}
-        onClose={() => setInspectingPayment(null)}
-        onDecisionSuccess={(res) => {
-          setDashboardError("");
-          setDashboardSuccess("");
-          if (res?.emailError && !res?.emailSkipped) {
-            setDashboardError(
-              `Payment status updated, but participant email failed: ${res.emailError}${
-                res.emailHint ? ` (${res.emailHint})` : ""
-              }`
-            );
-          } else if (res?.message) {
-            setDashboardSuccess(res.message);
-          }
-          loadAllAdminData();
-        }}
-      />
+      {inspectingPayment && (
+        <Suspense fallback={null}>
+          <PaymentInspectModal
+            payment={inspectingPayment}
+            readOnly={Boolean(inspectingPayment?.isReadOnly)}
+            emailStatus={emailStatus}
+            onClose={() => setInspectingPayment(null)}
+            onDecisionSuccess={(res) => {
+              setDashboardError("");
+              setDashboardSuccess("");
+              if (res?.emailError && !res?.emailSkipped) {
+                setDashboardError(
+                  `Payment status updated, but participant email failed: ${res.emailError}${
+                    res.emailHint ? ` (${res.emailHint})` : ""
+                  }`
+                );
+              } else if (res?.message) {
+                setDashboardSuccess(res.message);
+              }
+              setAttendeesRefreshKey((k) => k + 1);
+              loadAllAdminData();
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

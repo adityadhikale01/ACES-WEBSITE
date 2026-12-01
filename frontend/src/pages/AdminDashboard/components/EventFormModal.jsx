@@ -232,11 +232,23 @@ export function EventFormModal({
               <label className="font-semibold text-slate-300 block mb-1">Custom Event Code</label>
               <input
                 type="text"
-                placeholder="e.g. TECHFEST-2027"
+                placeholder="e.g. CODEQUEST"
                 value={eventForm.eventCode}
                 onChange={(e) => setEventForm({ ...eventForm, eventCode: e.target.value.toUpperCase() })}
                 className="w-full px-3 py-2 bg-navy-950 border border-white/10 rounded-xl text-white font-mono uppercase"
               />
+              {(() => {
+                const raw = (eventForm.eventCode || eventForm.slug || eventForm.title || "EVT")
+                  .toUpperCase()
+                  .replace(/^ACES[-_]+/i, "")
+                  .replace(/[^A-Z0-9]/g, "")
+                  .slice(0, 16) || "EVT";
+                return (
+                  <span className="text-[10px] text-electric-cyan font-mono block mt-1">
+                    Serial Pass Format: ACES-{raw}01, {raw}02, {raw}03...
+                  </span>
+                );
+              })()}
             </div>
 
             <div>

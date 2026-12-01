@@ -19,13 +19,50 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
-    chunkSizeWarningLimit: 600,
+    chunkSizeWarningLimit: 500,
     rollupOptions: {
       output: {
-        manualChunks: {
-          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
-          'motion-ui': ['framer-motion', 'lucide-react'],
-          'qr-scanner': ['html5-qrcode'],
+        manualChunks(id) {
+          const normId = id.replace(/\\/g, '/');
+
+          if (normId.includes('node_modules')) {
+            if (normId.includes('/html5-qrcode')) return 'qr-scanner';
+            if (
+              normId.includes('/react-router') ||
+              normId.includes('/react-dom/') ||
+              normId.includes('/react/') ||
+              normId.includes('/scheduler/')
+            ) {
+              return 'react-vendor';
+            }
+            if (normId.includes('/framer-motion/') || normId.includes('/lucide-react/')) {
+              return 'motion-ui';
+            }
+            return 'vendor';
+          }
+
+          if (normId.includes('/src/pages/AdminDashboard/components/QrScannerModal')) {
+            return 'qr-scanner';
+          }
+          if (
+            normId.includes('/src/admin/AdminPortalRoute') ||
+            normId.includes('/src/pages/AdminDashboard/') ||
+            normId.includes('/src/pages/LoginPage/') ||
+            normId.includes('/src/loaders/adminLoader') ||
+            normId.includes('/src/actions/loginAction') ||
+            normId.includes('/src/auth/ProtectedRoute')
+          ) {
+            return 'admin-portal';
+          }
+          if (
+            normId.includes('/src/services/') ||
+            normId.includes('/src/auth/') ||
+            normId.includes('/src/components/Layout/') ||
+            normId.includes('/src/utils/') ||
+            normId.includes('preload-helper')
+          ) {
+            return 'app-core';
+          }
         },
       },
     },

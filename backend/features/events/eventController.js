@@ -5,6 +5,7 @@ import { Album } from '../gallery/galleryModel.js';
 import { AppError } from '../../utils/AppError.js';
 import { saveUploadedFile } from '../../utils/fileStorage.js';
 import { attachLiveEventCounts, recalculateEventConfirmedCount } from '../../utils/eventCount.js';
+import { normalizeEventBaseCode } from '../../utils/ticketCode.js';
 
 const slugify = (text) => {
   return (text || '')
@@ -151,9 +152,8 @@ export const createEvent = async (req, res) => {
       ? new Date(eventData.paymentDeadline)
       : null;
 
-  const rawCode = eventData.eventCode || slug;
-  const eventCode =
-    rawCode.toUpperCase().replace(/[^A-Z0-9_-]/g, '-').slice(0, 16) || 'ACES-EVT';
+  const rawCode = eventData.eventCode || slug || eventData.title;
+  const eventCode = normalizeEventBaseCode(rawCode, slug);
   const paymentQrUrl = eventData.paymentQrUrl || eventData.upiQrCodeUrl || '';
   const paymentUpiId = eventData.paymentUpiId || eventData.upiId || 'aces.kbtcoe@upi';
   const normalizedCapacity =
@@ -205,6 +205,11 @@ export const updateEvent = async (req, res, next) => {
 
   if (eventData.slug === '' || eventData.slug === null) {
     delete eventData.slug;
+  }
+  if (eventData.eventCode === '' || eventData.eventCode === null) {
+    delete eventData.eventCode;
+  } else if (eventData.eventCode) {
+    eventData.eventCode = normalizeEventBaseCode(eventData.eventCode);
   }
 
   if (eventData.title && eventData.title !== event.title && !eventData.slug) {

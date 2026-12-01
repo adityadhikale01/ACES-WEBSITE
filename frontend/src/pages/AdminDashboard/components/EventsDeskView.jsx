@@ -40,6 +40,7 @@ export function EventsDeskView({
   onCreateGalleryForEvent,
   selectedEventForDesk,
   setSelectedEventForDesk,
+  attendeesRefreshKey = 0,
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [deskSubTab, setDeskSubTab] = useState(mode === "past" ? "details" : "attendees");
@@ -91,10 +92,15 @@ export function EventsDeskView({
   useEffect(() => {
     if (selectedEventForDesk?._id) {
       loadAttendees(selectedEventForDesk._id);
-      setDeskSubTab(mode === "past" ? "details" : "attendees");
       setActionError("");
     } else {
       setAttendees([]);
+    }
+  }, [selectedEventForDesk?._id, mode, attendeesRefreshKey]);
+
+  useEffect(() => {
+    if (selectedEventForDesk?._id) {
+      setDeskSubTab(mode === "past" ? "details" : "attendees");
     }
   }, [selectedEventForDesk?._id, mode]);
 
@@ -115,13 +121,19 @@ export function EventsDeskView({
     }
   };
 
-  // Export Successful Payments CSV
+  // Export Successful Payments CSV (ordered by Serial No / Serial Code)
   const handleExportSuccessfulPaymentsCSV = (evTitle, successfulRows) => {
-    const header = "Ticket ID,Participant Name,Email,Phone,PRN,UTR Reference,Amount (INR),Verified By,Verified At\n";
+    const header =
+      "Serial No,Serial Code (Ticket ID),Participant Name,Email,Phone,PRN,UTR Reference,Amount (INR),Verified By,Verified At\n";
     const rows = successfulRows
-      .map((r) => {
+      .map((r, idx) => {
         const clean = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const serialNo =
+          r.serialNumber && Number(r.serialNumber) > 0
+            ? String(r.serialNumber).padStart(2, "0")
+            : String(idx + 1).padStart(2, "0");
         return [
+          clean(serialNo),
           clean(r.ticketId),
           clean(r.name),
           clean(r.email),
@@ -175,6 +187,7 @@ export function EventsDeskView({
       successfulByRegId.set(String(regKey), {
         id: p._id,
         rawPayment: p,
+        serialNumber: regObj?.serialNumber || null,
         ticketId: regObj?.ticketId || "—",
         name: regObj?.fullName || regObj?.name || p.userId?.fullName || p.userId?.name || "Participant",
         email: regObj?.email || p.userId?.email || "—",
@@ -188,7 +201,7 @@ export function EventsDeskView({
       });
     }
     for (const reg of attendees) {
-      if (["VERIFIED", "COMPLETED"].includes(reg.paymentStatus)) {
+      if (["VERIFIED", "PAYMENT_VERIFIED", "COMPLETED"].includes(reg.paymentStatus)) {
         const regKey = String(reg._id);
         if (!successfulByRegId.has(regKey)) {
           const amountPaise = reg.amountDue || ev.fee || 0;
@@ -204,6 +217,7 @@ export function EventsDeskView({
               verificationStatus: "VERIFIED",
               verifiedAt: reg.updatedAt,
             },
+            serialNumber: reg.serialNumber || null,
             ticketId: reg.ticketId || "—",
             name: reg.fullName || reg.name || "Participant",
             email: reg.email || "—",
@@ -218,7 +232,10 @@ export function EventsDeskView({
         }
       }
     }
-    const successfulPaymentRecords = Array.from(successfulByRegId.values());
+    const successfulPaymentRecords = Array.from(successfulByRegId.values()).sort((a, b) => {
+      if (a.serialNumber && b.serialNumber) return Number(a.serialNumber) - Number(b.serialNumber);
+      return String(a.ticketId || "").localeCompare(String(b.ticketId || ""), undefined, { numeric: true });
+    });
     const totalCollected = successfulPaymentRecords.reduce((sum, r) => sum + r.amountPaise / 100, 0);
     const hasPaymentData = Boolean(
       ev.isPaid || eventPayments.length > 0 || successfulPaymentRecords.length > 0
@@ -248,7 +265,7 @@ export function EventsDeskView({
         if (attendeeFilter === "ATTENDED") return a.attended;
         if (attendeeFilter === "NOT_ATTENDED") return !a.attended;
         if (attendeeFilter === "VERIFIED")
-          return a.paymentStatus === "VERIFIED" || a.paymentStatus === "COMPLETED";
+          return ["VERIFIED", "PAYMENT_VERIFIED", "COMPLETED"].includes(a.paymentStatus);
         return true;
       })
       .filter((a) => {
@@ -294,6 +311,17 @@ export function EventsDeskView({
               <AlertCircle size={15} /> {actionError}
             </span>
             <button type="button" onClick={() => setActionError("")} className="text-rose-200 hover:text-white">
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
+        {auditNotice && (
+          <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs flex items-center justify-between gap-3">
+            <span className="flex items-center gap-2">
+              <CheckCircle2 size={15} className="shrink-0" /> {auditNotice}
+            </span>
+            <button type="button" onClick={() => setAuditNotice("")} className="text-emerald-200 hover:text-white">
               <X size={14} />
             </button>
           </div>
@@ -394,6 +422,17 @@ export function EventsDeskView({
                 <span>Add to Gallery</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={handleSyncDriveAudit}
+              disabled={syncingDrive}
+              className="px-3 py-2 rounded-xl bg-electric-blue/15 border border-electric-blue/30 text-electric-cyan text-xs font-semibold hover:bg-electric-blue/25 inline-flex items-center gap-1.5"
+              title="Sync serial-coded Attendance & Payment audit CSVs to Gmail Google Drive"
+            >
+              <HardDrive size={13} />
+              <span>{syncingDrive ? "Syncing..." : "Sync Drive Audit"}</span>
+            </button>
 
             <button
               type="button"
@@ -697,7 +736,7 @@ export function EventsDeskView({
                         </div>
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase flex-shrink-0 ${
-                            reg.paymentStatus === "VERIFIED" || reg.paymentStatus === "FREE"
+                            ["VERIFIED", "PAYMENT_VERIFIED", "FREE"].includes(reg.paymentStatus)
                               ? "bg-emerald-500/20 text-emerald-300"
                               : reg.paymentStatus === "REJECTED"
                               ? "bg-rose-500/20 text-rose-300"
@@ -797,7 +836,7 @@ export function EventsDeskView({
                           <td className="p-3.5">
                             <span
                               className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                reg.paymentStatus === "VERIFIED" || reg.paymentStatus === "FREE"
+                                ["VERIFIED", "PAYMENT_VERIFIED", "FREE"].includes(reg.paymentStatus)
                                   ? "bg-emerald-500/20 text-emerald-300"
                                   : reg.paymentStatus === "REJECTED"
                                   ? "bg-rose-500/20 text-rose-300"

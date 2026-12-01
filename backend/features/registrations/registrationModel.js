@@ -7,6 +7,11 @@ const registrationSchema = new mongoose.Schema(
       unique: true,
       index: true,
     },
+    serialNumber: {
+      type: Number,
+      min: 1,
+      index: true,
+    },
     eventId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Event',

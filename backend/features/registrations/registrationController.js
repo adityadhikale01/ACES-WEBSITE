@@ -6,6 +6,48 @@ import { AppError } from '../../utils/AppError.js';
 import { sendFreeEventRegistrationEmail } from '../../utils/emailService.js';
 import { uploadAuditFileToGmailDrive } from '../../utils/googleDriveService.js';
 import { recalculateEventConfirmedCount } from '../../utils/eventCount.js';
+import {
+  normalizeEventSerialPrefix,
+  formatSerialTicketCode,
+  formatSerialBadge,
+} from '../../utils/ticketCode.js';
+
+async function assignNextSerialTicket(event) {
+  const prefix = normalizeEventSerialPrefix(event);
+  if (!event.ticketSequence) {
+    const existingCount = await Registration.countDocuments({ eventId: event._id });
+    if (existingCount > 0) {
+      await Event.findOneAndUpdate(
+        {
+          _id: event._id,
+          $or: [{ ticketSequence: { $exists: false } }, { ticketSequence: 0 }],
+        },
+        { $max: { ticketSequence: existingCount } }
+      );
+    }
+  }
+
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const incremented = await Event.findByIdAndUpdate(
+      event._id,
+      { $inc: { ticketSequence: 1 } },
+      { new: true }
+    );
+    const seq = Math.max(1, Number(incremented?.ticketSequence) || 1);
+    const candidateTicketId = formatSerialTicketCode(prefix, seq);
+    const collision = await Registration.exists({ ticketId: candidateTicketId });
+    if (!collision) {
+      return { serialNumber: seq, ticketId: candidateTicketId, prefix };
+    }
+  }
+
+  const fallbackSeq = Date.now();
+  return {
+    serialNumber: fallbackSeq,
+    ticketId: formatSerialTicketCode(prefix, fallbackSeq),
+    prefix,
+  };
+}
 
 export const registerForEvent = async (req, res, next) => {
   const body = req.validatedBody || req.body || {};
@@ -112,16 +154,41 @@ export const registerForEvent = async (req, res, next) => {
   if (existing) {
     // If existing registration had its payment REJECTED and user is submitting fresh proof, allow re-submission
     if (isPaid && existing.paymentStatus === 'REJECTED' && (utr || req.file)) {
-      const eventCode = (event.eventCode || event.slug || 'EVT').toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      const serialPrefix = normalizeEventSerialPrefix(event);
       const retryReceiptBuffer = req.file?.buffer && req.file.buffer.length <= 12 * 1024 * 1024 ? req.file.buffer : null;
       const retryReceiptMime = req.file?.mimetype || 'image/png';
       let retryScreenshotUrl = existing.paymentScreenshotUrl || '';
 
       if (req.file) {
         try {
-          retryScreenshotUrl = await saveUploadedFile(req.file, 'payments', `${eventCode}_${existing.ticketId}_retry`);
+          retryScreenshotUrl = await saveUploadedFile(req.file, 'payments', `${existing.ticketId}_retry`);
         } catch (err) {
           console.warn('Retry screenshot upload warning:', err.message);
+        }
+      }
+
+      let retryDriveMeta = {};
+      if (req.file?.buffer) {
+        const ext = retryReceiptMime.includes('webp')
+          ? 'webp'
+          : retryReceiptMime.includes('jpeg') || retryReceiptMime.includes('jpg')
+          ? 'jpg'
+          : 'png';
+        const safeStudent = regName.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24);
+        const driveRes = await uploadAuditFileToGmailDrive({
+          buffer: req.file.buffer,
+          fileName: `${existing.ticketId}_${safeStudent}_${utr || 'RETRY'}.${ext}`,
+          mimeType: retryReceiptMime,
+          eventFolderName: `${serialPrefix}_Audit`,
+        }).catch(() => null);
+        if (driveRes?.uploaded) {
+          retryDriveMeta = {
+            driveFileId: driveRes.fileId,
+            driveUrl: driveRes.viewUrl,
+            driveFolderUrl: driveRes.folderUrl || '',
+            driveAccountEmail: driveRes.gmailAccount || '',
+            driveSyncedAt: new Date(),
+          };
         }
       }
 
@@ -139,19 +206,21 @@ export const registerForEvent = async (req, res, next) => {
         receiptUrl: retryScreenshotUrl,
         verificationStatus: 'PENDING',
         status: 'PENDING',
+        ...retryDriveMeta,
       });
 
       existing.paymentStatus = 'PROOF_SUBMITTED';
       existing.status = 'WAITLISTED';
       if (utr) existing.utrReference = utr;
       if (retryScreenshotUrl) existing.paymentScreenshotUrl = retryScreenshotUrl;
+      if (retryDriveMeta.driveUrl) existing.paymentDriveUrl = retryDriveMeta.driveUrl;
       existing.paymentSubmissionId = proofDoc._id;
       await existing.save();
 
       return res.status(200).json({
         success: true,
         resubmitted: true,
-        message: 'Updated payment proof submitted! Your official QR pass will be emailed after admin confirmation.',
+        message: 'Updated payment proof submitted! Your official QR pass will unlock after admin confirmation.',
         registration: existing,
         ticketId: existing.ticketId,
         whatsappGroupUrl,
@@ -186,13 +255,10 @@ export const registerForEvent = async (req, res, next) => {
     );
   }
 
-  // Generate unique Ticket ID first so screenshot filename embeds event code & registration ticket
-  const randomHex = Math.random().toString(36).substring(2, 7).toUpperCase();
-  const timeSlice = Date.now().toString().slice(-4);
-  const ticketId = `ACES-${event.category || 'EVT'}-${randomHex}${timeSlice}`;
-  const eventCode = (event.eventCode || event.slug || 'EVT').toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  // Assign sequential event serial Ticket ID (e.g. ACES-CODEQUEST01, 02, 03...)
+  const { serialNumber, ticketId, prefix: serialPrefix } = await assignNextSerialTicket(event);
 
-  // Process payment screenshot upload if present with Event custom code and registration ticket ID
+  // Process payment screenshot upload if present with sequential serial ticket ID
   let screenshotUrl = '';
   const hasBuffer = Boolean(req.file?.buffer && req.file.buffer.length <= 12 * 1024 * 1024);
   const storedReceiptBuffer = hasBuffer ? req.file.buffer : null;
@@ -200,7 +266,7 @@ export const registerForEvent = async (req, res, next) => {
 
   if (req.file) {
     try {
-      const customFilename = `${eventCode}_${ticketId}_receipt`;
+      const customFilename = `${ticketId}_receipt`;
       screenshotUrl = await saveUploadedFile(req.file, 'payments', customFilename);
     } catch (err) {
       console.warn('Screenshot upload warning:', err.message);
@@ -219,7 +285,7 @@ export const registerForEvent = async (req, res, next) => {
       buffer: req.file.buffer,
       fileName: `${ticketId}_${safeStudent}_${utr || 'RECEIPT'}.${ext}`,
       mimeType: storedReceiptMime,
-      eventFolderName: `ACES_${eventCode}_Audit`,
+      eventFolderName: `${serialPrefix}_Audit`,
     }).catch(() => null);
 
     if (driveRes?.uploaded) {
@@ -244,6 +310,7 @@ export const registerForEvent = async (req, res, next) => {
 
   const registration = await Registration.create({
     ticketId,
+    serialNumber,
     eventId,
     userId,
     fullName: regName,
@@ -357,7 +424,9 @@ export const registerForEvent = async (req, res, next) => {
       ? 'Successfully registered for event! Your Event Pass QR is ready below and has been sent to your email.'
       : 'Successfully registered for event! Your Event Entry Pass & QR Code are ready below.',
     registration,
+    serialNumber: registration.serialNumber,
     ticketId,
+    qrPassUnlocked: !isPaid,
     whatsappGroupUrl,
     confirmedCount,
     emailDelivered: !isPaid ? emailDelivered : null,
@@ -417,21 +486,27 @@ export const getRegistrationStatusByDevice = async (req, res, next) => {
   }
 
   const ev = registration.eventId;
+  const isPaidEv = Boolean(ev?.isPaid ?? registration.isPaidEvent);
+  const qrPassUnlocked =
+    !isPaidEv || ['VERIFIED', 'PAYMENT_VERIFIED'].includes(registration.paymentStatus);
   const whatsappGroupUrl =
     ev?.whatsappGroupUrl || ev?.whatsappLink || 'https://chat.whatsapp.com/ACES-KBTCOE-Events';
 
   return res.status(200).json({
     success: true,
     registered: true,
+    qrPassUnlocked,
     registration: {
       _id: registration._id,
+      serialNumber: registration.serialNumber,
       ticketId: registration.ticketId,
       fullName: registration.fullName || registration.name,
       email: registration.email,
       phone: registration.phone || '',
       status: registration.status,
       paymentStatus: registration.paymentStatus,
-      isPaidEvent: Boolean(ev?.isPaid ?? registration.isPaidEvent),
+      isPaidEvent: isPaidEv,
+      qrPassUnlocked,
       amountDue: registration.amountDue || 0,
       groupName: registration.groupName || '',
       attended: Boolean(registration.attended),
@@ -493,7 +568,7 @@ export const getEventAttendees = async (req, res) => {
   const { eventId } = req.params;
   const attendees = await Registration.find({ eventId })
     .populate('userId', 'fullName name email prn department phone')
-    .sort({ createdAt: -1 });
+    .sort({ serialNumber: 1, createdAt: 1 });
 
   res.status(200).json({
     success: true,
@@ -724,8 +799,8 @@ export const scanAttendanceCheckIn = async (req, res, next) => {
     paymentAlert: false,
     paymentCheck,
     message: eventMismatchNotice
-      ? `✓ Attendance confirmed for ${attendeeName}! (${eventMismatchNotice})`
-      : `✓ Attendance confirmed for ${attendeeName}!`,
+      ? `✓ Attendance ticked (PRESENT) for ${attendeeName}! (${eventMismatchNotice})`
+      : `✓ Attendance ticked (PRESENT) for ${attendeeName}!`,
     registration,
     eventTitle,
     mismatchNotice: eventMismatchNotice,
@@ -739,17 +814,32 @@ export const exportAttendeesCSV = async (req, res, next) => {
     return next(new AppError('Event not found', 404));
   }
 
-  const attendees = await Registration.find({ eventId }).sort({ createdAt: 1 });
+  const serialPrefix = normalizeEventSerialPrefix(event);
+  const attendees = await Registration.find({ eventId }).sort({ serialNumber: 1, createdAt: 1 });
 
-  const headers = 'Name,Email,Department,Academic Year,PRN,Phone,Status,Payment Status,Attended,Registered At\n';
+  const clean = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const headers =
+    'Serial No,Serial Code (Ticket ID),Name,Email,Department,Academic Year,PRN,Phone,Status,Payment Status,Attended,Registered At\n';
   const rows = attendees
-    .map(
-      (a) =>
-        `"${a.fullName || a.name}","${a.email}","${a.department || ''}","${a.academicYear || ''}","${a.prn || a.prnOrRoll || ''}","${a.phone || ''}","${a.status}","${a.paymentStatus}","${a.attended ? 'Yes' : 'No'}","${a.createdAt.toISOString()}"`
+    .map((a, idx) =>
+      [
+        clean(formatSerialBadge(a.serialNumber || idx + 1, a.ticketId)),
+        clean(a.ticketId || ''),
+        clean(a.fullName || a.name),
+        clean(a.email),
+        clean(a.department || ''),
+        clean(a.academicYear || ''),
+        clean(a.prn || a.prnOrRoll || ''),
+        clean(a.phone || ''),
+        clean(a.status),
+        clean(a.paymentStatus),
+        clean(a.attended ? 'Yes' : 'No'),
+        clean(a.createdAt ? new Date(a.createdAt).toISOString() : ''),
+      ].join(',')
     )
     .join('\n');
 
   res.setHeader('Content-Type', 'text/csv');
-  res.setHeader('Content-Disposition', `attachment; filename="${event.slug}-attendees.csv"`);
+  res.setHeader('Content-Disposition', `attachment; filename="${serialPrefix}-attendees.csv"`);
   res.status(200).send(headers + rows);
 };

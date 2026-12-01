@@ -975,6 +975,178 @@ async function runTests() {
       'Superadmin can restore SMTP ON state cleanly without losing saved settings'
     );
 
+    // 23. Sequential Serial Codes (ACES-CODEQUEST01, 02, 03...), Auto-Attendance Scan & Drive Serial Audit
+    const serialFreeEvRes = await fetch(`${baseUrl}/api/v1/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({
+        title: 'CodeQuest Serial Test',
+        eventCode: 'CODEQUEST',
+        description: 'Sequential serial ticket code test event.',
+        category: 'CODING',
+        startDate: new Date(Date.now() + 10 * 86400000).toISOString(),
+        isPaid: false,
+      }),
+    });
+    const serialFreeEvId = (await serialFreeEvRes.json()).event._id;
+
+    const cq1Res = await fetch(`${baseUrl}/api/v1/registrations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventId: serialFreeEvId,
+        fullName: 'Serial User One',
+        email: `cq1-${Date.now()}@kbtcoe.in`,
+        phone: '9822000001',
+      }),
+    });
+    const cq1 = await cq1Res.json();
+
+    const cq2Res = await fetch(`${baseUrl}/api/v1/registrations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventId: serialFreeEvId,
+        fullName: 'Serial User Two',
+        email: `cq2-${Date.now()}@kbtcoe.in`,
+        phone: '9822000002',
+      }),
+    });
+    const cq2 = await cq2Res.json();
+
+    const cq3Res = await fetch(`${baseUrl}/api/v1/registrations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventId: serialFreeEvId,
+        fullName: 'Serial User Three',
+        email: `cq3-${Date.now()}@kbtcoe.in`,
+        phone: '9822000003',
+      }),
+    });
+    const cq3 = await cq3Res.json();
+
+    assert(
+      cq1.ticketId === 'ACES-CODEQUEST01' &&
+        cq1.serialNumber === 1 &&
+        cq1.qrPassUnlocked === true &&
+        cq2.ticketId === 'ACES-CODEQUEST02' &&
+        cq3.ticketId === 'ACES-CODEQUEST03',
+      'Free event generates sequential serial codes ACES-CODEQUEST01, 02, 03 starting from 1 and immediately unlocks QR pass'
+    );
+
+    const freeScanRes = await fetch(`${baseUrl}/api/v1/registrations/scan-checkin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ ticketId: 'ACES-CODEQUEST02', eventId: serialFreeEvId }),
+    });
+    const freeScanData = await freeScanRes.json();
+    assert(
+      freeScanRes.status === 200 &&
+        freeScanData.newlyCheckedIn === true &&
+        freeScanData.registration?.attended === true &&
+        freeScanData.registration?.status === 'ATTENDED',
+      'Scanning free event QR automatically ticks participant attendance (ATTENDED / PRESENT)'
+    );
+
+    const exportCsvRes = await fetch(`${baseUrl}/api/v1/registrations/event/${serialFreeEvId}/export`, {
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+    const exportCsvText = await exportCsvRes.text();
+    assert(
+      exportCsvRes.status === 200 &&
+        exportCsvText.includes('Serial No,Serial Code (Ticket ID)') &&
+        exportCsvText.includes('"01","ACES-CODEQUEST01"') &&
+        exportCsvText.includes('"02","ACES-CODEQUEST02"'),
+      'Attendance CSV export orders and indexes participants by Serial No and Serial Code'
+    );
+
+    const freeAuditRes = await fetch(`${baseUrl}/api/v1/payments/admin/sync-drive/${serialFreeEvId}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+    const freeAuditData = await freeAuditRes.json();
+    assert(
+      freeAuditRes.status === 200 &&
+        freeAuditData.audit?.serialPrefix === 'ACES-CODEQUEST' &&
+        freeAuditData.audit?.eventFolderName === 'ACES-CODEQUEST_Audit' &&
+        String(freeAuditData.audit?.attendanceAuditFileName || '').startsWith('ACES-CODEQUEST_'),
+      'Drive audit export uses event serial code prefix and folder naming cleanly'
+    );
+
+    await fetch(`${baseUrl}/api/v1/events/${serialFreeEvId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+
+    // Paid event strict QR gate + sequential serial code + auto attendance on verified scan
+    const serialPaidEvRes = await fetch(`${baseUrl}/api/v1/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({
+        title: 'HackPro Serial Paid Test',
+        eventCode: 'HACKPRO',
+        description: 'Paid sequential serial ticket verification test.',
+        category: 'HACKATHON',
+        startDate: new Date(Date.now() + 12 * 86400000).toISOString(),
+        isPaid: true,
+        fee: 25000,
+      }),
+    });
+    const serialPaidEvId = (await serialPaidEvRes.json()).event._id;
+
+    const hp1Res = await fetch(`${baseUrl}/api/v1/registrations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventId: serialPaidEvId,
+        fullName: 'Paid Serial Student',
+        email: `hp1-${Date.now()}@kbtcoe.in`,
+        phone: '9822000010',
+        utrReference: '998877665544',
+      }),
+    });
+    const hp1 = await hp1Res.json();
+    assert(
+      hp1Res.status === 201 &&
+        hp1.ticketId === 'ACES-HACKPRO01' &&
+        hp1.qrPassUnlocked === false,
+      'Paid event assigns serial code ACES-HACKPRO01 and locks QR pass until Admin payment verification'
+    );
+
+    const hpPayQRes = await fetch(`${baseUrl}/api/v1/payments/admin/all?eventId=${serialPaidEvId}`, {
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+    const hpPayId = (await hpPayQRes.json()).payments?.[0]?._id;
+    await fetch(`${baseUrl}/api/v1/payments/admin/${hpPayId}/verify`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ status: 'VERIFIED', sendEmail: false }),
+    });
+
+    const hpStatusAfter = await fetch(
+      `${baseUrl}/api/v1/registrations/status?eventId=${serialPaidEvId}&ticketId=ACES-HACKPRO01`
+    );
+    const hpStatusData = await hpStatusAfter.json();
+    const hpScanAfter = await fetch(`${baseUrl}/api/v1/registrations/scan-checkin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ ticketId: 'ACES-HACKPRO01', eventId: serialPaidEvId }),
+    });
+    const hpScanData = await hpScanAfter.json();
+    assert(
+      hpStatusData.qrPassUnlocked === true &&
+        hpScanAfter.status === 200 &&
+        hpScanData.newlyCheckedIn === true &&
+        hpScanData.registration?.attended === true,
+      'Paid participant QR unlocks after Admin verification and scan automatically ticks attendance'
+    );
+
+    await fetch(`${baseUrl}/api/v1/events/${serialPaidEvId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+
     console.log('\n======================================================');
     console.log(`🏁 TEST EXECUTION COMPLETE: ${passed} PASSED, ${failed} FAILED`);
     console.log('======================================================\n');

@@ -477,7 +477,7 @@ export const EventDetailPage = () => {
   };
 
   const handleDownloadQrPass = async () => {
-    if (!activeTicketId) return;
+    if (!isPassVerified || !activeTicketId) return;
     const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(activeTicketId)}`;
     try {
       const resp = await fetch(qrUrl);

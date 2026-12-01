@@ -459,7 +459,7 @@ export function QrScannerModal({
             <div className="flex gap-2">
               <input
                 type="text"
-                placeholder="e.g. ACES-FLAGSHIP-XXXX or student email"
+                placeholder="e.g. ACES-CODEQUEST01 or student email"
                 value={manualTicketCode}
                 onChange={(e) => setManualTicketCode(e.target.value)}
                 className="flex-1 px-3 py-2 bg-navy-900 border border-white/15 rounded-xl text-white font-mono text-xs focus:outline-none focus:border-electric-blue"

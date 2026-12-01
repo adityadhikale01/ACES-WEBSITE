@@ -14,6 +14,7 @@ import {
   uploadAuditFileToGmailDrive,
 } from '../../utils/googleDriveService.js';
 import { recalculateEventConfirmedCount } from '../../utils/eventCount.js';
+import { normalizeEventSerialPrefix, formatSerialBadge } from '../../utils/ticketCode.js';
 import { AppError } from '../../utils/AppError.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -103,12 +104,12 @@ export const submitPaymentProof = async (req, res, next) => {
   const receiptMimeType = file?.mimetype || 'image/png';
   let receiptUrl = '';
 
-  const eventCode = (event.eventCode || event.slug || 'EVT').toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  const serialPrefix = normalizeEventSerialPrefix(event);
   const ticketId = registration.ticketId || `REG-${registration._id}`;
 
   if (file) {
     try {
-      const customFilename = `${eventCode}_${ticketId}_receipt`;
+      const customFilename = `${ticketId}_receipt`;
       receiptUrl = await saveUploadedFile(file, 'payments', customFilename);
     } catch {
       if (file.path) receiptUrl = file.path;
@@ -129,7 +130,7 @@ export const submitPaymentProof = async (req, res, next) => {
       buffer: file.buffer,
       fileName: `${ticketId}_${studentSafe}_${utr}.${ext}`,
       mimeType: receiptMimeType,
-      eventFolderName: `ACES_${eventCode}_Audit`,
+      eventFolderName: `${serialPrefix}_Audit`,
     }).catch(() => null);
 
     if (driveRes?.uploaded) {
@@ -447,10 +448,12 @@ export async function syncEventAuditToDriveInternal(eventId) {
     throw new AppError('Event not found', 404);
   }
 
+  const serialPrefix = normalizeEventSerialPrefix(event);
+  const eventFolderName = `${serialPrefix}_Audit`;
   const driveCfg = await getGoogleDriveConfig();
   const [payments, registrations] = await Promise.all([
     PaymentProof.find({ eventId }).populate('registrationId').populate('verifiedBy', 'fullName name email'),
-    Registration.find({ eventId }).sort({ createdAt: 1 }),
+    Registration.find({ eventId }).sort({ serialNumber: 1, createdAt: 1 }),
   ]);
 
   const verifiedPayments = payments.filter(
@@ -463,10 +466,15 @@ export async function syncEventAuditToDriveInternal(eventId) {
   const totalCollectedRupees = (totalCollectedPaise / 100).toFixed(2);
   const totalAttended = registrations.filter((r) => r.attended).length;
 
+  const attendanceAuditFileName = `${serialPrefix}_Attendance_Audit_${Date.now()}.csv`;
+  const paymentsAuditFileName = `${serialPrefix}_Successful_Payments_Audit_${Date.now()}.csv`;
+
   if (!driveCfg.configured) {
     return {
       configured: false,
       gmailAccount: driveCfg.gmailAccount,
+      serialPrefix,
+      eventFolderName,
       driveFolderUrl: event.auditDriveFolderUrl || '',
       syncedScreenshots: 0,
       alreadySynced: payments.filter((p) => Boolean(p.driveFileId)).length,
@@ -476,13 +484,10 @@ export async function syncEventAuditToDriveInternal(eventId) {
       totalRegistered: registrations.length,
       totalAttended,
       auditReportsUploaded: false,
+      attendanceAuditFileName,
+      paymentsAuditFileName,
     };
   }
-
-  const eventCode = (event.eventCode || event.slug || 'ACES_EVT')
-    .toUpperCase()
-    .replace(/[^A-Z0-9_-]/g, '_');
-  const eventFolderName = `ACES_${eventCode}_Audit`;
 
   let folderUrl = event.auditDriveFolderUrl || '';
   let syncedNow = 0;
@@ -493,7 +498,7 @@ export async function syncEventAuditToDriveInternal(eventId) {
     if (!resolved?.buffer) continue;
 
     const reg = typeof p.registrationId === 'object' ? p.registrationId : null;
-    const ticket = reg?.ticketId || `PAY-${p._id.toString().slice(-6).toUpperCase()}`;
+    const serialCode = reg?.ticketId || `${serialPrefix}-${p._id.toString().slice(-6).toUpperCase()}`;
     const studentSafe = (reg?.fullName || reg?.name || 'Student')
       .replace(/[^a-zA-Z0-9_-]/g, '_')
       .slice(0, 24);
@@ -506,7 +511,7 @@ export async function syncEventAuditToDriveInternal(eventId) {
 
     const up = await uploadAuditFileToGmailDrive({
       buffer: resolved.buffer,
-      fileName: `${ticket}_${studentSafe}_${utrSafe}.${ext}`,
+      fileName: `${serialCode}_${studentSafe}_${utrSafe}.${ext}`,
       mimeType: resolved.mimeType,
       eventFolderName,
     });
@@ -527,12 +532,13 @@ export async function syncEventAuditToDriveInternal(eventId) {
     }
   }
 
-  // Generate Attendance Record CSV
+  // Generate Attendance Record CSV ordered strictly by Serial No / Serial Code
   const attHeaders =
-    'Ticket ID,Full Name,Email,Phone,Department,Academic Year,PRN,Payment Status,Attended,Marked By,Marked At,Registered At\n';
+    'Serial No,Serial Code (Ticket ID),Full Name,Email,Phone,Department,Academic Year,PRN,Payment Status,Attended,Marked By,Marked At,Registered At\n';
   const attRows = registrations
-    .map((r) =>
+    .map((r, idx) =>
       [
+        cleanCsvCell(formatSerialBadge(r.serialNumber || idx + 1, r.ticketId)),
         cleanCsvCell(r.ticketId),
         cleanCsvCell(r.fullName || r.name),
         cleanCsvCell(r.email),
@@ -548,30 +554,40 @@ export async function syncEventAuditToDriveInternal(eventId) {
       ].join(',')
     )
     .join('\n');
-  const attSummaryFooter = `\n\nTotal Registered,${registrations.length}\nTotal Attended,${totalAttended}\nExported At,${new Date().toISOString()}\n`;
+  const attSummaryFooter = `\n\nEvent Serial Prefix,${cleanCsvCell(serialPrefix)}\nTotal Registered,${registrations.length}\nTotal Attended,${totalAttended}\nExported At,${new Date().toISOString()}\n`;
 
   const attUpload = await uploadAuditFileToGmailDrive({
     buffer: Buffer.from(attHeaders + attRows + attSummaryFooter, 'utf8'),
-    fileName: `${eventCode}_Attendance_Audit_${Date.now()}.csv`,
+    fileName: attendanceAuditFileName,
     mimeType: 'text/csv',
     eventFolderName,
   });
   if (attUpload.folderUrl) folderUrl = attUpload.folderUrl;
 
-  // Generate Successful Payments Audit CSV (with Total Collected Money)
+  // Generate Successful Payments Audit CSV (ordered by registration serial code + Total Collected Money)
   const refreshedPayments = await PaymentProof.find({ eventId })
     .select('-receiptData')
     .populate('registrationId')
     .populate('verifiedBy', 'fullName name');
-  const refreshedVerified = refreshedPayments.filter(
-    (p) => p.verificationStatus === 'VERIFIED' || p.status === 'VERIFIED'
-  );
+  const refreshedVerified = refreshedPayments
+    .filter((p) => p.verificationStatus === 'VERIFIED' || p.status === 'VERIFIED')
+    .sort((a, b) => {
+      const regA = typeof a.registrationId === 'object' ? a.registrationId : null;
+      const regB = typeof b.registrationId === 'object' ? b.registrationId : null;
+      const sA = Number(regA?.serialNumber || 0);
+      const sB = Number(regB?.serialNumber || 0);
+      if (sA && sB) return sA - sB;
+      return String(regA?.ticketId || '').localeCompare(String(regB?.ticketId || ''), undefined, { numeric: true });
+    });
+
   const payHeaders =
-    'Ticket ID,Participant,Email,Phone,PRN,UTR Reference,Amount (INR),Verified By,Verified At,Drive Receipt Link\n';
+    'Serial No,Serial Code (Ticket ID),Participant,Email,Phone,PRN,UTR Reference,Amount (INR),Verified By,Verified At,Drive Receipt Link\n';
   const payRows = refreshedVerified
-    .map((p) => {
+    .map((p, idx) => {
       const reg = typeof p.registrationId === 'object' ? p.registrationId : null;
+      const serialNo = formatSerialBadge(reg?.serialNumber || idx + 1, reg?.ticketId);
       return [
+        cleanCsvCell(serialNo),
         cleanCsvCell(reg?.ticketId || ''),
         cleanCsvCell(reg?.fullName || reg?.name || ''),
         cleanCsvCell(reg?.email || ''),
@@ -585,11 +601,11 @@ export async function syncEventAuditToDriveInternal(eventId) {
       ].join(',');
     })
     .join('\n');
-  const paySummaryFooter = `\n\nVerified Payments Count,${refreshedVerified.length}\nTotal Collected Money (INR),${totalCollectedRupees}\nEvent Status,${event.status}\nArchived Gmail Account,${driveCfg.gmailAccount}\n`;
+  const paySummaryFooter = `\n\nEvent Serial Prefix,${cleanCsvCell(serialPrefix)}\nVerified Payments Count,${refreshedVerified.length}\nTotal Collected Money (INR),${totalCollectedRupees}\nEvent Status,${event.status}\nArchived Gmail Account,${driveCfg.gmailAccount}\n`;
 
   const payUpload = await uploadAuditFileToGmailDrive({
     buffer: Buffer.from(payHeaders + payRows + paySummaryFooter, 'utf8'),
-    fileName: `${eventCode}_Successful_Payments_Audit_${Date.now()}.csv`,
+    fileName: paymentsAuditFileName,
     mimeType: 'text/csv',
     eventFolderName,
   });
@@ -603,6 +619,8 @@ export async function syncEventAuditToDriveInternal(eventId) {
   return {
     configured: true,
     gmailAccount: driveCfg.gmailAccount,
+    serialPrefix,
+    eventFolderName,
     driveFolderUrl: folderUrl,
     syncedScreenshots: syncedNow,
     alreadySynced: refreshedPayments.filter((p) => Boolean(p.driveFileId)).length,
@@ -612,6 +630,8 @@ export async function syncEventAuditToDriveInternal(eventId) {
     totalRegistered: registrations.length,
     totalAttended,
     auditReportsUploaded: Boolean(attUpload.uploaded || payUpload.uploaded),
+    attendanceAuditFileName,
+    paymentsAuditFileName,
   };
 }
 

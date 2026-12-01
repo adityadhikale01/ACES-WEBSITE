@@ -1,50 +1,54 @@
 import React from 'react';
 import { Navigate } from 'react-router-dom';
-import HomePage from '../pages/HomePage/HomePage.jsx';
-import EventsPage from '../pages/EventsPage/EventsPage.jsx';
-import EventDetailPage from '../pages/EventDetailPage/EventDetailPage.jsx';
-import TeamPage from '../pages/TeamPage/TeamPage.jsx';
-import AboutPage from '../pages/AboutPage/AboutPage.jsx';
-import GalleryPage from '../pages/GalleryPage/GalleryPage.jsx';
-import ContactPage from '../pages/ContactPage/ContactPage.jsx';
-import LoginPage from '../pages/LoginPage/LoginPage.jsx';
-import AdminDashboard from '../pages/AdminDashboard/AdminDashboard.jsx';
-import ProtectedRoute from '../auth/ProtectedRoute.jsx';
-
-import { homeLoader } from '../loaders/homeLoader.js';
-import { eventsLoader } from '../loaders/eventsLoader.js';
-import { eventDetailLoader } from '../loaders/eventDetailLoader.js';
-import { teamLoader } from '../loaders/teamLoader.js';
-import { galleryLoader } from '../loaders/galleryLoader.js';
-import { adminLoader } from '../loaders/adminLoader.js';
-
-import { loginAction } from '../actions/loginAction.js';
-import { contactAction } from '../actions/contactAction.js';
+import { adminRoutes } from '../admin/adminRoutes.jsx';
 
 export const routes = [
   {
     index: true,
-    element: <HomePage />,
-    loader: homeLoader,
+    lazy: async () => {
+      const [{ default: Component }, { homeLoader }] = await Promise.all([
+        import('../pages/HomePage/HomePage.jsx'),
+        import('../loaders/homeLoader.js'),
+      ]);
+      return { Component, loader: homeLoader };
+    },
   },
   {
     path: 'events',
-    element: <EventsPage />,
-    loader: eventsLoader,
+    lazy: async () => {
+      const [{ default: Component }, { eventsLoader }] = await Promise.all([
+        import('../pages/EventsPage/EventsPage.jsx'),
+        import('../loaders/eventsLoader.js'),
+      ]);
+      return { Component, loader: eventsLoader };
+    },
   },
   {
     path: 'events/:slug',
-    element: <EventDetailPage />,
-    loader: eventDetailLoader,
+    lazy: async () => {
+      const [{ default: Component }, { eventDetailLoader }] = await Promise.all([
+        import('../pages/EventDetailPage/EventDetailPage.jsx'),
+        import('../loaders/eventDetailLoader.js'),
+      ]);
+      return { Component, loader: eventDetailLoader };
+    },
   },
   {
     path: 'team',
-    element: <TeamPage />,
-    loader: teamLoader,
+    lazy: async () => {
+      const [{ default: Component }, { teamLoader }] = await Promise.all([
+        import('../pages/TeamPage/TeamPage.jsx'),
+        import('../loaders/teamLoader.js'),
+      ]);
+      return { Component, loader: teamLoader };
+    },
   },
   {
     path: 'about',
-    element: <AboutPage />,
+    lazy: async () => {
+      const { default: Component } = await import('../pages/AboutPage/AboutPage.jsx');
+      return { Component };
+    },
   },
   {
     path: 'activities',
@@ -56,19 +60,26 @@ export const routes = [
   },
   {
     path: 'gallery',
-    element: <GalleryPage />,
-    loader: galleryLoader,
+    lazy: async () => {
+      const [{ default: Component }, { galleryLoader }] = await Promise.all([
+        import('../pages/GalleryPage/GalleryPage.jsx'),
+        import('../loaders/galleryLoader.js'),
+      ]);
+      return { Component, loader: galleryLoader };
+    },
   },
   {
     path: 'contact',
-    element: <ContactPage />,
-    action: contactAction,
+    lazy: async () => {
+      const [{ default: Component }, { contactAction }] = await Promise.all([
+        import('../pages/ContactPage/ContactPage.jsx'),
+        import('../actions/contactAction.js'),
+      ]);
+      return { Component, action: contactAction };
+    },
   },
-  {
-    path: 'login',
-    element: <LoginPage />,
-    action: loginAction,
-  },
+  // Separated Admin & Login routes loaded strictly on-demand
+  ...adminRoutes,
   // Legacy student/member profile routes removed -> cleanly redirect
   {
     path: 'join',
@@ -81,19 +92,6 @@ export const routes = [
   {
     path: 'register',
     element: <Navigate to="/events" replace />,
-  },
-  {
-    path: 'dashboard',
-    element: <Navigate to="/admin" replace />,
-  },
-  {
-    path: 'admin',
-    element: (
-      <ProtectedRoute adminOnly>
-        <AdminDashboard />
-      </ProtectedRoute>
-    ),
-    loader: adminLoader,
   },
 ];
 

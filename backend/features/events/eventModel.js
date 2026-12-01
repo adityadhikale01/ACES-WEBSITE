@@ -20,10 +20,16 @@ const eventSchema = new mongoose.Schema(
       trim: true,
       uppercase: true,
       default: function () {
-        const base = (this && (this.slug || this.title)) ? (this.slug || this.title) : 'ACES-EVT';
-        return base.toUpperCase().replace(/[^A-Z0-9]/g, '-').slice(0, 16);
+        const base = (this && (this.slug || this.title)) ? (this.slug || this.title) : 'EVT';
+        const clean = base.toUpperCase().replace(/^ACES[-_]+/i, '').replace(/[^A-Z0-9]/g, '').slice(0, 16);
+        return clean || 'EVT';
       },
       index: true,
+    },
+    ticketSequence: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
     subtitle: {
       type: String,
