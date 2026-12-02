@@ -9,7 +9,7 @@ import {
   Sparkles,
   AlertCircle
 } from "lucide-react";
-import { api } from "../../services/api.js";
+import { api, resolveMediaUrl } from "../../services/api.js";
 import { readAllDeviceRegistrations } from "../../utils/registrationCache.js";
 const categories = [
   { label: "All Events", value: "ALL" },
@@ -182,7 +182,7 @@ export const EventsPage = () => {
     }
                     <div className="relative aspect-[16/9] overflow-hidden bg-navy-900">
                       <img
-      src={event.posterUrl || "/assets/aces-team.jpg"}
+      src={resolveMediaUrl(event.posterUrl) || "/assets/aces-team.jpg"}
       alt={event.title}
       onError={(e) => {
         e.currentTarget.src = "/assets/aces-team.jpg";

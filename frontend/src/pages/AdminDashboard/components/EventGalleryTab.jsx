@@ -13,7 +13,7 @@ import {
   Play,
   AlertCircle,
 } from "lucide-react";
-import { api } from "../../../services/api.js";
+import { api, resolveMediaUrl } from "../../../services/api.js";
 import {
   ALLOWED_IMAGE_ACCEPT,
   ALLOWED_GALLERY_MEDIA_ACCEPT,
@@ -47,6 +47,7 @@ export function EventGalleryTab({ albums, events, prefillEvent, onClearPrefill, 
   const [albumMedia, setAlbumMedia] = useState([]);
   const [loadingMedia, setLoadingMedia] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [uploadProgressText, setUploadProgressText] = useState("");
   const [mediaCaption, setMediaCaption] = useState("");
 
   useEffect(() => {
@@ -203,14 +204,18 @@ export function EventGalleryTab({ albums, events, prefillEvent, onClearPrefill, 
   };
 
   const handleUploadMediaFiles = async (files) => {
-    if (!files || files.length === 0 || !managingAlbum) return;
+    const fileList = Array.isArray(files) ? files : Array.from(files || []);
+    if (fileList.length === 0 || !managingAlbum) return;
     setMediaModalError("");
-    const fileList = Array.from(files);
+
     for (const file of fileList) {
+      const isVid =
+        file.type?.startsWith("video/") ||
+        /\.(mp4|webm|mov|m4v)$/i.test(file.name || "");
       const check = validateUploadFile(file, {
-        maxSizeMB: 50,
+        maxSizeMB: isVid ? 100 : 25,
         allowVideos: true,
-        allowedExtensions: ["jpg", "jpeg", "png", "webp", "mp4", "webm"],
+        allowedExtensions: ["jpg", "jpeg", "png", "webp", "gif", "avif", "mp4", "webm", "mov", "m4v"],
         label: file.name || "Gallery media",
       });
       if (!check.valid) {
@@ -219,25 +224,34 @@ export function EventGalleryTab({ albums, events, prefillEvent, onClearPrefill, 
       }
     }
 
+    let uploadedCount = 0;
     try {
       setUploadingMedia(true);
-      for (const file of fileList) {
+      for (let i = 0; i < fileList.length; i++) {
+        const file = fileList[i];
+        setUploadProgressText(`Uploading ${i + 1}/${fileList.length}: ${file.name}`);
         const fd = new FormData();
         fd.append("media", file);
         if (mediaCaption.trim()) fd.append("caption", mediaCaption.trim());
         await api.gallery.uploadMedia(managingAlbum._id, fd);
+        uploadedCount += 1;
       }
       setMediaCaption("");
-      const refreshed = await api.gallery.getAlbumById(managingAlbum._id);
-      if (refreshed.success) {
-        setAlbumMedia(refreshed.media || []);
-        if (refreshed.album) setManagingAlbum(refreshed.album);
-      }
-      onReload();
     } catch (err) {
       setMediaModalError(err.message || "Failed to upload media item");
     } finally {
+      setUploadProgressText("");
       setUploadingMedia(false);
+      if (uploadedCount > 0) {
+        try {
+          const refreshed = await api.gallery.getAlbumById(managingAlbum._id);
+          if (refreshed.success) {
+            setAlbumMedia(refreshed.media || []);
+            if (refreshed.album) setManagingAlbum(refreshed.album);
+          }
+          onReload();
+        } catch {}
+      }
     }
   };
 
@@ -303,8 +317,11 @@ export function EventGalleryTab({ albums, events, prefillEvent, onClearPrefill, 
               <div>
                 <div className="relative aspect-[16/9] bg-navy-950 overflow-hidden">
                   <img
-                    src={alb.coverImageUrl || alb.coverMediaUrl || "/assets/aces-team.jpg"}
+                    src={resolveMediaUrl(alb.coverImageUrl || alb.coverMediaUrl) || "/assets/aces-team.jpg"}
                     alt={alb.title}
+                    onError={(e) => {
+                      e.currentTarget.src = "/assets/aces-team.jpg";
+                    }}
                     className="w-full h-full object-cover"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-navy-950/90 via-transparent to-transparent" />
@@ -413,8 +430,11 @@ export function EventGalleryTab({ albums, events, prefillEvent, onClearPrefill, 
               {/* Cover Upload */}
               <div className="flex items-center gap-4 p-3 rounded-2xl bg-navy-950 border border-white/10">
                 <img
-                  src={albumForm.coverImageUrl || "/assets/aces-team.jpg"}
+                  src={resolveMediaUrl(albumForm.coverImageUrl) || "/assets/aces-team.jpg"}
                   alt="Cover Preview"
+                  onError={(e) => {
+                    e.currentTarget.src = "/assets/aces-team.jpg";
+                  }}
                   className="w-24 h-16 rounded-xl object-cover border border-white/20 shrink-0"
                 />
                 <div className="flex-1 space-y-1.5">
@@ -624,7 +644,7 @@ export function EventGalleryTab({ albums, events, prefillEvent, onClearPrefill, 
                   {uploadingMedia ? (
                     <>
                       <RefreshCw size={13} className="animate-spin" />
-                      <span>Uploading...</span>
+                      <span>{uploadProgressText || "Uploading..."}</span>
                     </>
                   ) : (
                     <>
@@ -639,15 +659,17 @@ export function EventGalleryTab({ albums, events, prefillEvent, onClearPrefill, 
                     className="hidden"
                     disabled={uploadingMedia}
                     onChange={(e) => {
-                      const selectedFiles = e.target.files;
+                      const selectedFiles = Array.from(e.target.files || []);
                       e.target.value = "";
-                      if (selectedFiles?.length) handleUploadMediaFiles(selectedFiles);
+                      if (selectedFiles.length > 0) handleUploadMediaFiles(selectedFiles);
                     }}
                   />
                 </label>
               </div>
               <p className="text-[11px] text-slate-400">
-                Allowed formats: <span className="text-slate-200 font-semibold">JPG, JPEG, PNG, WEBP, MP4, WEBM</span> &bull; Max size: <span className="text-slate-200 font-semibold">50 MB per file</span>
+                Allowed formats:{" "}
+                <span className="text-slate-200 font-semibold">JPG, JPEG, PNG, WEBP, GIF, MP4, WEBM, MOV</span>{" "}
+                &bull; Max size: <span className="text-slate-200 font-semibold">25 MB images (10 MB Cloudinary Free) &bull; 100 MB videos</span>
               </p>
             </div>
 
@@ -655,22 +677,44 @@ export function EventGalleryTab({ albums, events, prefillEvent, onClearPrefill, 
               <div className="p-8 text-center text-xs text-slate-400">Loading media...</div>
             ) : albumMedia.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-500 border border-dashed border-white/10 rounded-2xl">
-                No direct photos uploaded to this album yet.
+                No direct photos or videos uploaded to this album yet.
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                 {albumMedia.map((m) => {
-                  const isVideo = m.mediaType === "VIDEO" || m.url?.endsWith(".mp4");
+                  const isVideo =
+                    m.mediaType === "VIDEO" ||
+                    /\.(mp4|webm|mov|m4v|ogg|mkv)(\?.*)?$/i.test(m.url || "");
+                  const mediaSrc = resolveMediaUrl(m.url);
                   return (
                     <div
                       key={m._id}
                       className="relative group rounded-2xl overflow-hidden bg-navy-950 border border-white/10"
                     >
-                      <div className="aspect-[4/3] bg-black flex items-center justify-center">
+                      <div className="aspect-[4/3] bg-black flex items-center justify-center relative">
                         {isVideo ? (
-                          <Play size={28} className="text-white" />
+                          <video
+                            src={mediaSrc}
+                            controls
+                            muted
+                            playsInline
+                            preload="metadata"
+                            className="w-full h-full object-cover"
+                          />
                         ) : (
-                          <img src={m.url} alt={m.caption || "Media"} className="w-full h-full object-cover" />
+                          <img
+                            src={mediaSrc}
+                            alt={m.caption || "Media"}
+                            onError={(e) => {
+                              e.currentTarget.src = "/assets/aces-team.jpg";
+                            }}
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+                        {isVideo && (
+                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/75 text-white text-[9px] font-bold uppercase inline-flex items-center gap-1 pointer-events-none">
+                            <Play size={9} /> Video
+                          </span>
                         )}
                       </div>
                       {m.caption && (

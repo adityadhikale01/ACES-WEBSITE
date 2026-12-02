@@ -17,6 +17,7 @@ import {
   Send,
   Edit2,
   Save,
+  Cloud,
 } from "lucide-react";
 import { api } from "../../../services/api.js";
 import {
@@ -95,6 +96,10 @@ export function WebsiteContentsTab({
   const [draftDrive, setDraftDrive] = useState(emailSettings);
   const [savingDrive, setSavingDrive] = useState(false);
 
+  const [showCloudinaryPanel, setShowCloudinaryPanel] = useState(true);
+  const [cloudinaryUsage, setCloudinaryUsage] = useState(null);
+  const [loadingCloudinary, setLoadingCloudinary] = useState(false);
+
   // Diagnostics (read-only live status checks)
   const [emailHealth, setEmailHealth] = useState(null);
   const [checkingEmail, setCheckingEmail] = useState(false);
@@ -105,6 +110,23 @@ export function WebsiteContentsTab({
   );
   const [testingEmail, setTestingEmail] = useState(false);
   const [testEmailResult, setTestEmailResult] = useState(null);
+
+  const fetchCloudinaryUsage = async () => {
+    try {
+      setLoadingCloudinary(true);
+      const res = await api.content.getCloudinaryUsage();
+      setCloudinaryUsage(res);
+    } catch (err) {
+      setCloudinaryUsage({
+        configured: false,
+        connected: false,
+        mode: "error",
+        error: err.message || "Unable to fetch Cloudinary storage usage.",
+      });
+    } finally {
+      setLoadingCloudinary(false);
+    }
+  };
 
   const checkEmailHealth = async (fresh = false) => {
     try {
@@ -128,6 +150,7 @@ export function WebsiteContentsTab({
 
   useEffect(() => {
     checkEmailHealth();
+    fetchCloudinaryUsage();
   }, []);
 
   useEffect(() => {
@@ -1686,6 +1709,166 @@ export function WebsiteContentsTab({
                     className="sm:col-span-2"
                   />
                 </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* SECTION 7: CLOUDINARY FREE-TIER STORAGE & USAGE MONITOR (Superadmin Only) */}
+      <div className="glass-card rounded-2xl sm:rounded-3xl border border-sky-500/25 overflow-hidden text-xs">
+        <button
+          type="button"
+          onClick={() => setShowCloudinaryPanel(!showCloudinaryPanel)}
+          className="w-full p-4 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
+        >
+          <span className="font-bold text-slate-200 flex items-center gap-2 min-w-0">
+            <Cloud size={15} className="text-sky-400 flex-shrink-0" />
+            <span className="truncate">Cloudinary Media Storage &amp; Free-Tier Usage</span>
+          </span>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            {cloudinaryUsage && (
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
+                  cloudinaryUsage.connected
+                    ? Number(cloudinaryUsage.credits?.usedPercent || 0) >= 85
+                      ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
+                      : "bg-sky-500/15 text-sky-300 border-sky-500/35"
+                    : cloudinaryUsage.configured === false
+                    ? "bg-slate-700/40 text-slate-300 border-white/10"
+                    : "bg-amber-500/20 text-amber-300 border-amber-500/35"
+                }`}
+              >
+                {cloudinaryUsage.connected
+                  ? `${cloudinaryUsage.plan || "Free"} • ${cloudinaryUsage.storage?.remainingFormatted || "Active"} Left`
+                  : cloudinaryUsage.configured === false
+                  ? "Local Fallback"
+                  : "Check Config"}
+              </span>
+            )}
+            <ChevronDown
+              size={15}
+              className={`text-slate-400 transition-transform ${showCloudinaryPanel ? "rotate-180" : ""}`}
+            />
+          </div>
+        </button>
+
+        {showCloudinaryPanel && (
+          <div className="p-4 sm:p-5 pt-3 border-t border-white/10 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[11px] text-slate-400">
+                {cloudinaryUsage?.connected ? (
+                  <>
+                    Cloud Name:{" "}
+                    <strong className="font-mono text-sky-300">{cloudinaryUsage.cloudName}</strong>
+                    {cloudinaryUsage.lastUpdated && (
+                      <span className="ml-2 text-slate-500">
+                        • Synced {new Date(cloudinaryUsage.lastUpdated).toLocaleDateString()}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span>Monitors Cloudinary Free plan storage capacity, credits &amp; media limits.</span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={fetchCloudinaryUsage}
+                disabled={loadingCloudinary}
+                className="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 font-bold text-[11px] inline-flex items-center gap-1.5"
+              >
+                <RefreshCw size={12} className={loadingCloudinary ? "animate-spin" : ""} />
+                <span>{loadingCloudinary ? "Checking..." : "Refresh Usage"}</span>
+              </button>
+            </div>
+
+            {loadingCloudinary && !cloudinaryUsage ? (
+              <div className="p-6 text-center text-xs text-slate-400">
+                Loading Cloudinary usage telemetry...
+              </div>
+            ) : cloudinaryUsage?.connected ? (
+              <div className="space-y-4">
+                {/* Credits / Storage Remaining Bar */}
+                {(() => {
+                  const pct = Math.min(100, Math.max(0, Number(cloudinaryUsage.credits?.usedPercent ?? 0)));
+                  const barColor =
+                    pct >= 90 ? "bg-rose-500" : pct >= 70 ? "bg-amber-400" : "bg-sky-400";
+                  return (
+                    <div className="p-3.5 rounded-2xl bg-navy-950 border border-white/10 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="font-bold text-white">
+                          Monthly Plan Usage ({cloudinaryUsage.credits?.used ?? 0}
+                          {cloudinaryUsage.credits?.limit ? ` / ${cloudinaryUsage.credits.limit}` : ""} Credits • {pct}%)
+                        </span>
+                        <span className="font-bold text-emerald-300">
+                          Storage Remaining: {cloudinaryUsage.storage?.remainingFormatted || "N/A"}
+                        </span>
+                      </div>
+                      <div className="w-full h-2.5 rounded-full bg-white/10 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                          style={{ width: `${Math.max(pct, 2)}%` }}
+                        />
+                      </div>
+                      <p className="text-[10px] text-slate-400">
+                        Cloudinary Free tier pools {cloudinaryUsage.credits?.limit || 25} monthly credits across Storage (1 GB = 1 credit), Bandwidth (1 GB = 1 credit), and Transformations (1,000 = 1 credit).
+                      </p>
+                    </div>
+                  );
+                })()}
+
+                {/* 4-Metric Summary Cards */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <ReadOnlyField
+                    label="Storage Used"
+                    value={cloudinaryUsage.storage?.usedFormatted || "0 B"}
+                    highlight
+                  />
+                  <ReadOnlyField
+                    label="Est. Storage Left"
+                    value={cloudinaryUsage.storage?.remainingFormatted || "N/A"}
+                    highlight
+                  />
+                  <ReadOnlyField
+                    label="Bandwidth Used"
+                    value={cloudinaryUsage.bandwidth?.usedFormatted || "0 B"}
+                  />
+                  <ReadOnlyField
+                    label="Stored Assets"
+                    value={`${cloudinaryUsage.resources?.total ?? 0} files (${cloudinaryUsage.transformations?.used ?? 0} tfx)`}
+                  />
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/20 text-[11px] text-sky-200 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    Per-upload caps ({cloudinaryUsage.plan} plan):{" "}
+                    <strong>Images max {cloudinaryUsage.mediaLimits?.imageMaxFormatted || "10 MB"}</strong> •{" "}
+                    <strong>Videos max {cloudinaryUsage.mediaLimits?.videoMaxFormatted || "100 MB"}</strong>
+                  </span>
+                  <span className="text-slate-300 font-mono">
+                    {cloudinaryUsage.credits?.remaining ?? "—"} credits left
+                  </span>
+                </div>
+              </div>
+            ) : cloudinaryUsage?.configured === false ? (
+              <div className="p-3.5 rounded-2xl bg-navy-950 border border-white/10 space-y-1.5 text-[11px] text-slate-300">
+                <div className="font-bold text-amber-300">
+                  Cloudinary is not configured yet (Local Fallback Mode Active)
+                </div>
+                <p className="text-slate-400 leading-relaxed">
+                  {cloudinaryUsage.message || "Media uploads currently save locally under /uploads/."} Set{" "}
+                  <code className="text-sky-300">CLOUDINARY_CLOUD_NAME</code>,{" "}
+                  <code className="text-sky-300">CLOUDINARY_API_KEY</code>, and{" "}
+                  <code className="text-sky-300">CLOUDINARY_API_SECRET</code> in your backend environment variables to enable persistent CDN media hosting and live Free-tier storage tracking.
+                </p>
+              </div>
+            ) : (
+              <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-200 flex items-start gap-2">
+                <AlertCircle size={15} className="shrink-0 text-rose-400 mt-0.5" />
+                <span>
+                  {cloudinaryUsage?.error ||
+                    "Unable to fetch Cloudinary usage metrics. Check API Key and API Secret permissions."}
+                </span>
               </div>
             )}
           </div>

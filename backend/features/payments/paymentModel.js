@@ -105,6 +105,17 @@ const paymentProofSchema = new mongoose.Schema(
     driveSyncedAt: {
       type: Date,
     },
+    cleanedFromCloudinary: {
+      type: Boolean,
+      default: false,
+    },
+    cleanedFromMongo: {
+      type: Boolean,
+      default: false,
+    },
+    storageCleanedAt: {
+      type: Date,
+    },
   },
   {
     timestamps: true,

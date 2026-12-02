@@ -190,8 +190,10 @@ export const uploadMediaToAlbum = async (req, res, next) => {
     return next(new AppError('Album not found', 404));
   }
 
+  const isVideo =
+    Boolean(file.mimetype?.startsWith('video/')) ||
+    /\.(mp4|webm|mov|m4v|ogg|mkv)$/i.test(file.originalname || '');
   const mediaUrl = await saveUploadedFile(file, 'media', `gallery_${albumId.slice(-6)}_${Date.now()}`);
-  const isVideo = file.mimetype?.startsWith('video/');
 
   const media = await MediaItem.create({
     albumId,

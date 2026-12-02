@@ -1,5 +1,4 @@
-import dotenv from 'dotenv';
-dotenv.config();
+import 'dotenv/config';
 
 import express from 'express';
 import cors from 'cors';
@@ -13,6 +12,7 @@ import { connectDB } from './config/db.js';
 import { errorHandler, notFoundHandler } from './middleware/errorMiddleware.js';
 import { createRateLimiter } from './middleware/rateLimitMiddleware.js';
 import { verifyEmailService } from './utils/emailService.js';
+import { startAuditRetentionScheduler } from './utils/auditRetentionJob.js';
 
 import authRoutes from './features/auth/authRoutes.js';
 import eventRoutes from './features/events/eventRoutes.js';
@@ -46,17 +46,21 @@ app.use((req, res, next) => {
   next();
 });
 
-// CORS Configuration
+// CORS Configuration (Strips accidental trailing slashes so Vercel/custom origins match reliably)
+const normalizeOrigin = (url) => String(url || '').trim().replace(/\/+$/, '');
 const configuredOrigins = [
   process.env.CLIENT_URL,
-  ...(process.env.CORS_ORIGINS ? process.env.CORS_ORIGINS.split(',').map((s) => s.trim()) : []),
+  ...(process.env.CORS_ORIGINS ? process.env.CORS_ORIGINS.split(',') : []),
   ...(!isProduction ? ['http://localhost:5173', 'http://127.0.0.1:5173'] : []),
-].filter(Boolean);
+]
+  .map(normalizeOrigin)
+  .filter(Boolean);
 
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || configuredOrigins.includes(origin) || !isProduction) {
+      const cleanOrigin = normalizeOrigin(origin);
+      if (!origin || configuredOrigins.includes(cleanOrigin) || !isProduction) {
         return callback(null, true);
       }
       return callback(new Error(`Origin ${origin} is not allowed by CORS policy.`));
@@ -155,6 +159,15 @@ if (process.env.SERVE_FRONTEND === 'true' && fs.existsSync(frontendDistPath)) {
     }
     return res.sendFile(path.join(frontendDistPath, 'index.html'));
   });
+} else {
+  app.get('/', (req, res) => {
+    res.status(200).json({
+      service: 'ACES KBTCOE Backend API',
+      status: 'running',
+      health: '/health',
+      environment: process.env.NODE_ENV || 'development',
+    });
+  });
 }
 
 // Error Handling
@@ -183,6 +196,7 @@ export const startServer = async () => {
     await connectDB();
     await verifyEmailService();
     checkProductionSecurityWarnings();
+    startAuditRetentionScheduler();
     const server = app.listen(PORT, () => {
       console.log(`[ACES Server] Running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
       if (!isProduction && process.env.NODE_ENV !== 'test') {

@@ -36,8 +36,20 @@ const flexibleMediaUpload = (req, res, next) => {
   });
 };
 
+const flexibleCoverUpload = (req, res, next) => {
+  imageUpload.any()(req, res, (err) => {
+    if (err) return next(err);
+    if (req.files && req.files.length > 0) {
+      req.file =
+        req.files.find((f) => ['cover', 'image', 'photo', 'file'].includes(f.fieldname)) ||
+        req.files[0];
+    }
+    next();
+  });
+};
+
 // Event Admin & Superadmin routes for Past Event Gallery + Drive Link
-router.post('/upload-cover', requireEventAdmin, imageUpload.any(), WrapAsync(uploadAlbumCover));
+router.post('/upload-cover', requireEventAdmin, flexibleCoverUpload, WrapAsync(uploadAlbumCover));
 router.post('/albums', requireEventAdmin, validateCreateAlbum, WrapAsync(createAlbum));
 router.put(
   '/albums/:id',

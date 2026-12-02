@@ -1,6 +1,7 @@
 import SiteContent from './contentModel.js';
 import { AppError } from '../../utils/AppError.js';
 import { saveUploadedFile } from '../../utils/fileStorage.js';
+import { getCloudinaryUsageStats } from '../../config/cloudinary.js';
 import {
   clearTransporterCache,
   checkSmtpPortAvailability,
@@ -347,4 +348,12 @@ export const uploadContentImage = async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+};
+
+export const getCloudinaryUsageHandler = async (req, res) => {
+  const usage = await getCloudinaryUsageStats();
+  res.status(200).json({
+    success: true,
+    ...usage,
+  });
 };

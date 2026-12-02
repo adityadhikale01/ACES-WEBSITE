@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Calendar, MapPin, ArrowUpRight, Clock } from 'lucide-react';
-import { api } from '../../services/api.js';
+import { api, resolveMediaUrl } from '../../services/api.js';
 
 export const EventsPreview = () => {
   const [events, setEvents] = useState([]);
@@ -130,7 +130,7 @@ export const EventsPreview = () => {
                   {/* Poster Image */}
                   <div className="relative aspect-[16/9] overflow-hidden bg-navy-900">
                     <img
-                      src={event.posterUrl || '/assets/aces-team.jpg'}
+                      src={resolveMediaUrl(event.posterUrl) || '/assets/aces-team.jpg'}
                       alt={event.title}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />

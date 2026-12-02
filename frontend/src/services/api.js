@@ -167,6 +167,13 @@ export const api = {
       request(`/payments/admin/${id}/verify`, { method: 'PATCH', body: JSON.stringify(body) }),
     syncEventAuditToDrive: (eventId) =>
       request(`/payments/admin/sync-drive/${eventId}`, { method: 'POST' }),
+    cleanupEventStorage: (eventId, force = false) =>
+      request(`/payments/admin/cleanup-storage/${eventId}`, {
+        method: 'POST',
+        body: JSON.stringify({ force }),
+      }),
+    cleanupExpiredStorage: () =>
+      request('/payments/admin/cleanup-expired', { method: 'POST' }),
     getScreenshotUrl: (id) => `${API_BASE}/payments/screenshot/${id}`,
     fetchProtectedScreenshotBlob: async (paymentId) => {
       const token = getAccessToken();
@@ -233,6 +240,7 @@ export const api = {
     getPublicEmailStatus: () => request('/content/public-email-status'),
     getEmailStatus: (fresh = false) =>
       request(`/content/email-status${fresh ? '?fresh=1' : ''}`),
+    getCloudinaryUsage: () => request('/content/cloudinary-usage'),
     checkSmtpPort: (body) =>
       request('/content/check-smtp-port', { method: 'POST', body: JSON.stringify(body) }),
     update: (key, data) => request(`/content/${key}`, { method: 'PUT', body: JSON.stringify({ data }) }),

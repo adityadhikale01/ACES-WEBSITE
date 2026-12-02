@@ -17,6 +17,10 @@ import {
 } from "lucide-react";
 import { api, resolveMediaUrl } from "../../services/api.js";
 
+const isVideoMedia = (item) =>
+  item?.mediaType === "VIDEO" ||
+  /\.(mp4|webm|mov|m4v|ogg|mkv)(\?.*)?$/i.test(item?.url || "");
+
 const slideVariants = {
   enter: (direction) => ({
     x: direction > 0 ? 120 : -120,
@@ -111,8 +115,7 @@ export const GalleryPage = () => {
   useEffect(() => {
     if (!selectedAlbum || !autoPlay || selectedMedia.length <= 1 || lightboxIndex >= 0) return;
     const currentItem = selectedMedia[slideIndex];
-    const isVideo = currentItem?.mediaType === "VIDEO" || currentItem?.url?.endsWith(".mp4");
-    if (isVideo) return;
+    if (isVideoMedia(currentItem)) return;
 
     const timer = setInterval(() => {
       goToSlide(slideIndex + 1, 1);
@@ -137,12 +140,10 @@ export const GalleryPage = () => {
   }, [selectedAlbum, selectedMedia.length, slideIndex, lightboxIndex, goToSlide]);
 
   const activeSlide = selectedMedia[slideIndex] || null;
-  const activeSlideIsVideo =
-    activeSlide?.mediaType === "VIDEO" || activeSlide?.url?.endsWith(".mp4");
+  const activeSlideIsVideo = isVideoMedia(activeSlide);
 
   const activeLightboxItem = lightboxIndex >= 0 ? selectedMedia[lightboxIndex] : null;
-  const activeLightboxIsVideo =
-    activeLightboxItem?.mediaType === "VIDEO" || activeLightboxItem?.url?.endsWith(".mp4");
+  const activeLightboxIsVideo = isVideoMedia(activeLightboxItem);
 
   return (
     <div className="pt-20 sm:pt-28 pb-12 sm:pb-20 min-h-screen">
@@ -352,7 +353,7 @@ export const GalleryPage = () => {
                   {selectedMedia.length > 1 && (
                     <div className="flex items-center gap-2.5 overflow-x-auto pb-1 scrollbar-thin">
                       {selectedMedia.map((med, idx) => {
-                        const isVid = med.mediaType === "VIDEO" || med.url?.endsWith(".mp4");
+                        const isVid = isVideoMedia(med);
                         const isActive = idx === slideIndex;
                         return (
                           <button
@@ -366,8 +367,15 @@ export const GalleryPage = () => {
                             }`}
                           >
                             {isVid ? (
-                              <div className="w-full h-full bg-navy-950 flex items-center justify-center">
-                                <Play size={18} className="text-white" />
+                              <div className="relative w-full h-full bg-navy-950 flex items-center justify-center">
+                                <video
+                                  src={resolveMediaUrl(med.url)}
+                                  muted
+                                  playsInline
+                                  preload="metadata"
+                                  className="w-full h-full object-cover opacity-70"
+                                />
+                                <Play size={18} className="absolute text-white drop-shadow" />
                               </div>
                             ) : (
                               <img
@@ -397,7 +405,7 @@ export const GalleryPage = () => {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                     {selectedMedia.map((med, idx) => {
-                      const isVideo = med.mediaType === "VIDEO" || med.url?.endsWith(".mp4");
+                      const isVideo = isVideoMedia(med);
                       return (
                         <motion.div
                           key={med._id || idx}
@@ -415,8 +423,15 @@ export const GalleryPage = () => {
                         >
                           <div className="relative aspect-[4/3] bg-navy-950 overflow-hidden">
                             {isVideo ? (
-                              <div className="w-full h-full flex items-center justify-center bg-black/60">
-                                <Play size={40} className="text-white drop-shadow-lg" />
+                              <div className="relative w-full h-full flex items-center justify-center bg-black/60">
+                                <video
+                                  src={resolveMediaUrl(med.url)}
+                                  muted
+                                  playsInline
+                                  preload="metadata"
+                                  className="w-full h-full object-cover opacity-80"
+                                />
+                                <Play size={40} className="absolute text-white drop-shadow-lg" />
                               </div>
                             ) : (
                               <img

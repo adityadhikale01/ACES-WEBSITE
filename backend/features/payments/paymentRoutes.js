@@ -6,6 +6,8 @@ import {
   getAllPaymentsAdmin,
   reviewPaymentProof,
   syncEventAuditToDrive,
+  cleanupStorageForEventHandler,
+  runExpiredAuditCleanupHandler,
 } from './paymentController.js';
 import { validateSubmitProof, validateVerifyPayment } from './validatePayment.js';
 import { validateObjectIdParam } from '../../utils/validateRequest.js';
@@ -33,6 +35,17 @@ router.post(
   requireEventAdmin,
   validateObjectIdParam('eventId'),
   WrapAsync(syncEventAuditToDrive)
+);
+router.post(
+  '/admin/cleanup-storage/:eventId',
+  requireEventAdmin,
+  validateObjectIdParam('eventId'),
+  WrapAsync(cleanupStorageForEventHandler)
+);
+router.post(
+  '/admin/cleanup-expired',
+  requireEventAdmin,
+  WrapAsync(runExpiredAuditCleanupHandler)
 );
 router.patch(
   '/admin/:id/verify',

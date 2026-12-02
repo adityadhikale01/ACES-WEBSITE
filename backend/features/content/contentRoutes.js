@@ -7,6 +7,7 @@ import {
   updateContentByKey,
   uploadContentImage,
   sendTestEmailHandler,
+  getCloudinaryUsageHandler,
 } from './contentController.js';
 import { validateUpdateContent, validateSendTestEmail } from './validateContent.js';
 import { requireAdmin, requireSuperAdmin } from '../../middleware/authMiddleware.js';
@@ -23,6 +24,9 @@ router.get('/email-status', requireAdmin, WrapAsync(getEmailServiceStatus));
 
 // Live SMTP TCP port probe (Superadmin only)
 router.post('/check-smtp-port', requireSuperAdmin, WrapAsync(checkSmtpPortHandler));
+
+// Cloudinary Free Tier Usage & Storage Monitor (Superadmin only)
+router.get('/cloudinary-usage', requireSuperAdmin, WrapAsync(getCloudinaryUsageHandler));
 
 router.get('/:key', WrapAsync(getContentByKey));
 

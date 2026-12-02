@@ -2,6 +2,8 @@
 
 Use this checklist and operational handbook to take the **ACES KBTCOE** web platform cleanly from local development to a secure, persistent production deployment.
 
+> **New to cloud hosting?** Follow our complete step-by-step **[BEGINNER_PRODUCTION_DEPLOYMENT_GUIDE.md](BEGINNER_PRODUCTION_DEPLOYMENT_GUIDE.md)** for exact click-by-click instructions across MongoDB Atlas, Cloudinary, Gmail Drive (`Code.gs`), Render Free, and Vercel Free.
+
 ---
 
 ## 1. Pre-Deployment Security Checklist

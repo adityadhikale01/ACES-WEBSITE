@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowUpRight, Sparkles, Users } from 'lucide-react';
-import { api } from '../../services/api.js';
+import { api, resolveMediaUrl } from '../../services/api.js';
 
 export const Hero = () => {
   const canvasRef = useRef(null);
@@ -231,7 +231,7 @@ export const Hero = () => {
             <div className="relative rounded-2xl overflow-hidden border border-white/15 bg-navy-850/70 p-2 sm:p-3 shadow-2xl shadow-black/80">
               <div className="relative rounded-xl overflow-hidden aspect-[4/3] bg-navy-900 group">
                 <img
-                  src={branding.groupPhotoUrl}
+                  src={resolveMediaUrl(branding.groupPhotoUrl) || '/assets/aces-team.jpg'}
                   alt={`${branding.clubName} Team ${branding.academicYear}`}
                   className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
                 />

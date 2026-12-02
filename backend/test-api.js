@@ -6,6 +6,8 @@ import mongoose from 'mongoose';
 import app from './server.js';
 import { seedDatabase } from './init/seed.js';
 import ContactMessage from './features/contact/contactModel.js';
+import Event from './features/events/eventModel.js';
+import PaymentProof from './features/payments/paymentModel.js';
 
 let passed = 0;
 let failed = 0;
@@ -1143,6 +1145,235 @@ async function runTests() {
     );
 
     await fetch(`${baseUrl}/api/v1/events/${serialPaidEvId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+
+    // 24. Superadmin Cloudinary Usage Endpoint & Gallery Image/Video Media Upload
+    const cldAdminForbiddenRes = await fetch(`${baseUrl}/api/v1/content/cloudinary-usage`, {
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+    assert(
+      cldAdminForbiddenRes.status === 403,
+      'RBAC Enforced: Event Admin (ADMIN) forbidden from Cloudinary usage endpoint (403)'
+    );
+
+    const cldSuperRes = await fetch(`${baseUrl}/api/v1/content/cloudinary-usage`, {
+      headers: { Authorization: `Bearer ${superToken}` },
+    });
+    const cldSuperData = await cldSuperRes.json();
+    assert(
+      cldSuperRes.status === 200 &&
+        cldSuperData.success === true &&
+        typeof cldSuperData.configured === 'boolean' &&
+        typeof cldSuperData.mode === 'string',
+      `Superadmin Cloudinary usage monitor returns live telemetry cleanly (mode: ${cldSuperData.mode})`
+    );
+
+    const mediaAlbumRes = await fetch(`${baseUrl}/api/v1/gallery/albums`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({
+        title: 'Media Upload Verification Album',
+        category: 'WORKSHOP',
+      }),
+    });
+    const mediaAlbumId = (await mediaAlbumRes.json()).album?._id;
+
+    const coverFd = new FormData();
+    coverFd.append('cover', new Blob(['fake-png-cover-bytes'], { type: 'image/png' }), 'album-cover.png');
+    const coverUploadRes = await fetch(`${baseUrl}/api/v1/gallery/upload-cover`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+      body: coverFd,
+    });
+    const coverUploadData = await coverUploadRes.json();
+    assert(
+      coverUploadRes.status === 200 && Boolean(coverUploadData.coverImageUrl || coverUploadData.url),
+      'Gallery cover photo upload succeeds cleanly (200)'
+    );
+
+    const imgFd = new FormData();
+    imgFd.append('media', new Blob(['fake-png-image-bytes'], { type: 'image/png' }), 'gallery-photo.png');
+    imgFd.append('caption', 'Team photo highlight');
+    const imgUpRes = await fetch(`${baseUrl}/api/v1/gallery/albums/${mediaAlbumId}/media`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+      body: imgFd,
+    });
+    const imgUpData = await imgUpRes.json();
+
+    const vidFd = new FormData();
+    vidFd.append('media', new Blob(['fake-mov-video-bytes'], { type: 'application/octet-stream' }), 'highlight-reel.mov');
+    vidFd.append('caption', 'Event highlight video');
+    const vidUpRes = await fetch(`${baseUrl}/api/v1/gallery/albums/${mediaAlbumId}/media`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+      body: vidFd,
+    });
+    const vidUpData = await vidUpRes.json();
+
+    assert(
+      imgUpRes.status === 201 &&
+        imgUpData.media?.mediaType === 'IMAGE' &&
+        Boolean(imgUpData.media?.url) &&
+        vidUpRes.status === 201 &&
+        vidUpData.media?.mediaType === 'VIDEO' &&
+        Boolean(vidUpData.media?.url),
+      'Gallery upload accepts both images (.png/.jpg/.webp) and videos (.mp4/.webm/.mov) cleanly'
+    );
+
+    if (mediaAlbumId) {
+      await fetch(`${baseUrl}/api/v1/gallery/albums/${mediaAlbumId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${eventAdminToken}` },
+      });
+    }
+
+    // 25. Past Event Gmail Drive Audit Link, Complete Audit JSON & 7-Day Storage Retention Purge
+    const retEvRes = await fetch(`${baseUrl}/api/v1/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({
+        title: `Retention Archive Test ${Date.now()}`,
+        eventCode: 'RETENT',
+        description: 'Tests Drive audit link saving and 7-day media retention cleanup.',
+        category: 'WORKSHOP',
+        startDate: new Date(Date.now() + 86400000).toISOString(),
+        isPaid: true,
+        feeAmount: 15000,
+      }),
+    });
+    const retEvData = await retEvRes.json();
+    const retEvId = retEvData.event?._id;
+    assert(retEvRes.status === 201 && !!retEvId, 'Paid retention test event created');
+
+    const retBoundary = '----ACESRetentionBoundary' + Date.now();
+    const retFormBody = Buffer.concat([
+      Buffer.from(`--${retBoundary}\r\nContent-Disposition: form-data; name="eventId"\r\n\r\n${retEvId}\r\n`),
+      Buffer.from(`--${retBoundary}\r\nContent-Disposition: form-data; name="fullName"\r\n\r\nRetention Archive Student\r\n`),
+      Buffer.from(`--${retBoundary}\r\nContent-Disposition: form-data; name="email"\r\n\r\nret-${Date.now()}@kbtcoe.in\r\n`),
+      Buffer.from(`--${retBoundary}\r\nContent-Disposition: form-data; name="phone"\r\n\r\n9811223344\r\n`),
+      Buffer.from(`--${retBoundary}\r\nContent-Disposition: form-data; name="utrReference"\r\n\r\n511223344556\r\n`),
+      Buffer.from(`--${retBoundary}\r\nContent-Disposition: form-data; name="screenshot"; filename="receipt.png"\r\nContent-Type: image/png\r\n\r\n`),
+      fakeBuffer,
+      Buffer.from(`\r\n--${retBoundary}--\r\n`),
+    ]);
+    const retRegRes = await fetch(`${baseUrl}/api/v1/registrations`, {
+      method: 'POST',
+      headers: { 'Content-Type': `multipart/form-data; boundary=${retBoundary}` },
+      body: retFormBody,
+    });
+    const retPayQueueRes = await fetch(`${baseUrl}/api/v1/payments/admin/all?eventId=${retEvId}`, {
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+    const retPayId = (await retPayQueueRes.json()).payments?.[0]?._id;
+    await fetch(`${baseUrl}/api/v1/payments/admin/${retPayId}/verify`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ status: 'VERIFIED', sendEmail: false }),
+    });
+
+    const savedAuditDriveUrl = 'https://drive.google.com/drive/folders/aces-audit-retention-test';
+    const saveLinkRes = await fetch(`${baseUrl}/api/v1/events/${retEvId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({
+        status: 'COMPLETED',
+        auditDriveFolderUrl: savedAuditDriveUrl,
+      }),
+    });
+    const saveLinkData = await saveLinkRes.json();
+    assert(
+      retRegRes.status === 201 &&
+        saveLinkRes.status === 200 &&
+        saveLinkData.event?.auditDriveFolderUrl === savedAuditDriveUrl,
+      'Admin can save Gmail Drive audit folder URL on Past Event cleanly (200)'
+    );
+
+    const retSyncRes = await fetch(`${baseUrl}/api/v1/payments/admin/sync-drive/${retEvId}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+    const retSyncData = await retSyncRes.json();
+    assert(
+      retSyncRes.status === 200 &&
+        retSyncData.audit?.summaryAuditFileName === 'ACES-RETENT_Complete_Event_Audit_Summary.json',
+      'Drive audit export produces Complete Event Audit Summary JSON filename cleanly'
+    );
+
+    const earlyCleanupRes = await fetch(`${baseUrl}/api/v1/payments/admin/cleanup-storage/${retEvId}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ force: false }),
+    });
+    const earlyCleanupData = await earlyCleanupRes.json();
+    assert(
+      earlyCleanupRes.status === 400 &&
+        earlyCleanupData.cleanup?.eligible === false &&
+        earlyCleanupData.cleanup?.purged === false,
+      '7-day retention guard blocks automatic media cleanup before 7 days post-event (400)'
+    );
+
+    // Backdate event to 8 days after endDate without Drive receipt backup first -> safety guard skips Mongo deletion
+    const eightDaysAgo = new Date(Date.now() - 8 * 86400000);
+    await Event.updateOne({ _id: retEvId }, { $set: { startDate: eightDaysAgo, endDate: eightDaysAgo } });
+
+    const unarchivedCleanupRes = await fetch(`${baseUrl}/api/v1/payments/admin/cleanup-storage/${retEvId}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ force: false }),
+    });
+    const unarchivedCleanupData = await unarchivedCleanupRes.json();
+    assert(
+      unarchivedCleanupRes.status === 200 &&
+        unarchivedCleanupData.cleanup?.eligible === true &&
+        unarchivedCleanupData.cleanup?.skippedUnarchivedCount >= 1 &&
+        unarchivedCleanupData.cleanup?.mongoClearedCount === 0,
+      'Retention cleanup never deletes receipt images unless Drive backup metadata (driveFileId + driveUrl) exists'
+    );
+
+    // Simulate verified Drive receipt upload and verify safe MongoDB receiptData purge + audit Drive link preservation
+    const backedUpDriveUrl = 'https://drive.google.com/file/d/drive-file-test-123/view';
+    await PaymentProof.updateOne(
+      { _id: retPayId },
+      { $set: { driveFileId: 'drive-file-test-123', driveUrl: backedUpDriveUrl } }
+    );
+
+    const archivedCleanupRes = await fetch(`${baseUrl}/api/v1/payments/admin/cleanup-storage/${retEvId}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${eventAdminToken}` },
+      body: JSON.stringify({ force: true }),
+    });
+    const archivedCleanupData = await archivedCleanupRes.json();
+    const cleanedProofDoc = await PaymentProof.findById(retPayId);
+    const cleanedEventDoc = await Event.findById(retEvId);
+
+    assert(
+      archivedCleanupRes.status === 200 &&
+        archivedCleanupData.cleanup?.eligible === true &&
+        archivedCleanupData.cleanup?.mongoClearedCount === 1 &&
+        archivedCleanupData.cleanup?.skippedUnarchivedCount === 0 &&
+        !cleanedProofDoc?.receiptData &&
+        cleanedProofDoc?.cleanedFromMongo === true &&
+        cleanedProofDoc?.receiptUrl === backedUpDriveUrl &&
+        cleanedEventDoc?.auditDriveFolderUrl === savedAuditDriveUrl,
+      'Retention cleanup purges MongoDB receiptData cleanly after Drive backup while preserving Drive URLs'
+    );
+
+    const batchCleanupRes = await fetch(`${baseUrl}/api/v1/payments/admin/cleanup-expired`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${eventAdminToken}` },
+    });
+    const batchCleanupData = await batchCleanupRes.json();
+    assert(
+      batchCleanupRes.status === 200 &&
+        batchCleanupData.success === true &&
+        typeof batchCleanupData.summary?.checkedCount === 'number',
+      'Superadmin/Event Admin manual expired-audit batch cleanup endpoint responds cleanly (200)'
+    );
+
+    await fetch(`${baseUrl}/api/v1/events/${retEvId}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${eventAdminToken}` },
     });

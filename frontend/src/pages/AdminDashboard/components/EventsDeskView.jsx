@@ -22,8 +22,11 @@ import {
   CheckCircle2,
   HardDrive,
   RefreshCw,
+  Copy,
+  Save,
 } from "lucide-react";
-import { api } from "../../../services/api.js";
+import { api, resolveMediaUrl } from "../../../services/api.js";
+import { isValidHttpUrl } from "../../../utils/formValidation.js";
 
 export function EventsDeskView({
   mode = "live", // "live" | "past"
@@ -52,6 +55,11 @@ export function EventsDeskView({
   const [actionError, setActionError] = useState("");
   const [auditNotice, setAuditNotice] = useState("");
   const [syncingDrive, setSyncingDrive] = useState(false);
+  const [cleaningStorage, setCleaningStorage] = useState(false);
+  const [isEditingDriveLink, setIsEditingDriveLink] = useState(false);
+  const [draftDriveLink, setDraftDriveLink] = useState("");
+  const [savingDriveLink, setSavingDriveLink] = useState(false);
+  const [copiedDriveLink, setCopiedDriveLink] = useState(false);
 
   const now = new Date();
   const isPastEventFn = (ev) =>
@@ -101,6 +109,9 @@ export function EventsDeskView({
   useEffect(() => {
     if (selectedEventForDesk?._id) {
       setDeskSubTab(mode === "past" ? "details" : "attendees");
+      setIsEditingDriveLink(false);
+      setDraftDriveLink(selectedEventForDesk.auditDriveFolderUrl || "");
+      setCopiedDriveLink(false);
     }
   }, [selectedEventForDesk?._id, mode]);
 
@@ -248,9 +259,22 @@ export function EventsDeskView({
         setActionError("");
         setAuditNotice("");
         const res = await api.payments.syncEventAuditToDrive(ev._id);
+        if (res.audit?.driveFolderUrl) {
+          setSelectedEventForDesk((prev) =>
+            prev && prev._id === ev._id
+              ? {
+                  ...prev,
+                  auditDriveFolderUrl: res.audit.driveFolderUrl,
+                  auditSummaryDriveUrl: res.audit.summaryDriveUrl || prev.auditSummaryDriveUrl,
+                  lastAuditSyncedAt: new Date().toISOString(),
+                }
+              : prev
+          );
+          setDraftDriveLink(res.audit.driveFolderUrl);
+        }
         setAuditNotice(
           res.message ||
-            "Event attendance CSV, total revenue record & payment screenshots synced for audit."
+            "Event attendance CSV, full event summary JSON, total revenue & payment receipts synced for audit."
         );
         if (onReloadAll) await onReloadAll();
       } catch (err) {
@@ -259,6 +283,241 @@ export function EventsDeskView({
         setSyncingDrive(false);
       }
     };
+
+    const handleSaveManualDriveLink = async (e) => {
+      e.preventDefault();
+      const trimmed = draftDriveLink.trim();
+      if (trimmed && !isValidHttpUrl(trimmed)) {
+        setActionError("Gmail Drive Audit URL must be a valid link starting with https:// or http://.");
+        return;
+      }
+      try {
+        setSavingDriveLink(true);
+        setActionError("");
+        setAuditNotice("");
+        const res = await api.events.update(ev._id, { auditDriveFolderUrl: trimmed });
+        const savedUrl = res?.event?.auditDriveFolderUrl ?? trimmed;
+        setSelectedEventForDesk((prev) =>
+          prev && prev._id === ev._id ? { ...prev, auditDriveFolderUrl: savedUrl } : prev
+        );
+        setIsEditingDriveLink(false);
+        setAuditNotice(
+          savedUrl
+            ? "Gmail Drive Audit folder link saved permanently under this event."
+            : "Manual Drive Audit link cleared."
+        );
+        if (onReloadAll) await onReloadAll();
+      } catch (err) {
+        setActionError(err.message || "Failed to save Gmail Drive Audit link.");
+      } finally {
+        setSavingDriveLink(false);
+      }
+    };
+
+    const endBoundary = new Date(ev.endDate || ev.startDate || ev.eventDate);
+    const retentionEndDate = !isNaN(endBoundary.getTime())
+      ? new Date(endBoundary.getTime() + 7 * 24 * 60 * 60 * 1000)
+      : null;
+    const isPastSevenDays = Boolean(retentionEndDate && new Date() >= retentionEndDate);
+
+    const handleCleanupStorage = async () => {
+      const earlyNote = isPastSevenDays
+        ? "Archive complete event dossier & receipts to Gmail Drive and delete payment receipt images from Cloudinary & MongoDB Atlas?"
+        : "This event ended less than 7 days ago. Force archive to Gmail Drive and delete payment receipt images from Cloudinary & MongoDB Atlas right now?";
+      if (!window.confirm(earlyNote)) return;
+
+      try {
+        setCleaningStorage(true);
+        setActionError("");
+        setAuditNotice("");
+        const res = await api.payments.cleanupEventStorage(ev._id, !isPastSevenDays);
+        if (res.cleanup?.driveFolderUrl) {
+          setSelectedEventForDesk((prev) =>
+            prev && prev._id === ev._id
+              ? {
+                  ...prev,
+                  auditDriveFolderUrl: res.cleanup.driveFolderUrl || prev.auditDriveFolderUrl,
+                  mediaCleanupCompletedAt: res.cleanup.purged
+                    ? new Date().toISOString()
+                    : prev.mediaCleanupCompletedAt,
+                }
+              : prev
+          );
+        }
+        setAuditNotice(res.message || "Drive archive & storage cleanup finished.");
+        await loadAttendees(ev._id);
+        if (onReloadAll) await onReloadAll();
+      } catch (err) {
+        setActionError(err.message || "Failed to run Drive archive & storage cleanup.");
+      } finally {
+        setCleaningStorage(false);
+      }
+    };
+
+    const renderDriveAuditPanel = () => (
+      <div className="p-5 rounded-3xl bg-gradient-to-br from-navy-900 to-navy-950 border border-electric-blue/30 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <HardDrive size={16} className="text-electric-cyan" />
+              <span>Permanent Event Audit Vault &amp; Gmail Drive Backup</span>
+            </div>
+            <p className="text-xs text-slate-400">
+              Saves complete event details, attendance CSV, revenue totals, and verified receipts to Gmail Drive:{" "}
+              <strong className="text-electric-cyan">
+                {driveStatus?.gmailAccount || "aces.kbtcoe@gmail.com"}
+              </strong>{" "}
+              ({syncedToDriveCount}/{eventPayments.length} receipts archived
+              {driveStatus?.configured ? "" : " • Configure Script/OAuth in Website Contents"}).
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={syncingDrive}
+              onClick={handleSyncDriveAudit}
+              className="px-4 py-2 rounded-xl bg-electric-blue hover:bg-blue-600 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-blue-500/20"
+            >
+              <RefreshCw size={13} className={syncingDrive ? "animate-spin" : ""} />
+              <span>{syncingDrive ? "Syncing to Drive..." : "Sync Audit & Receipts to Gmail Drive"}</span>
+            </button>
+
+            {eventPayments.length > 0 && (
+              <button
+                type="button"
+                disabled={cleaningStorage}
+                onClick={handleCleanupStorage}
+                className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-xs font-bold inline-flex items-center gap-1.5"
+                title="Archives to Gmail Drive and deletes payment screenshots from Cloudinary & MongoDB Atlas"
+              >
+                <Trash2 size={13} />
+                <span>{cleaningStorage ? "Archiving..." : "Archive & Free Storage"}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Saved Gmail Drive Audit Link Box (Explicitly positioned directly below Sync Audit button) */}
+        <div className="p-3.5 rounded-2xl bg-black/35 border border-emerald-500/25 space-y-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+              <ExternalLink size={12} />
+              <span>Saved Gmail Drive Audit Folder Link</span>
+            </span>
+
+            {!isEditingDriveLink && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftDriveLink(ev.auditDriveFolderUrl || "");
+                  setIsEditingDriveLink(true);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1"
+              >
+                <Edit2 size={11} />
+                <span>{ev.auditDriveFolderUrl ? "Edit Saved Link" : "Save Drive Link"}</span>
+              </button>
+            )}
+          </div>
+
+          {isEditingDriveLink ? (
+            <form onSubmit={handleSaveManualDriveLink} className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="url"
+                placeholder="https://drive.google.com/drive/folders/..."
+                value={draftDriveLink}
+                onChange={(e) => setDraftDriveLink(e.target.value)}
+                className="flex-1 px-3 py-2 rounded-xl bg-navy-950 border border-white/15 text-white font-mono text-xs"
+              />
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="submit"
+                  disabled={savingDriveLink}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs inline-flex items-center gap-1"
+                >
+                  <Save size={12} />
+                  <span>{savingDriveLink ? "Saving..." : "Save"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingDriveLink(false)}
+                  className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs border border-white/10"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : ev.auditDriveFolderUrl ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-navy-950/80 p-2.5 rounded-xl border border-white/10">
+              <a
+                href={ev.auditDriveFolderUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-mono text-[11px] text-emerald-300 hover:underline truncate"
+              >
+                {ev.auditDriveFolderUrl}
+              </a>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(ev.auditDriveFolderUrl);
+                    setCopiedDriveLink(true);
+                    setTimeout(() => setCopiedDriveLink(false), 2000);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-semibold inline-flex items-center gap-1"
+                >
+                  {copiedDriveLink ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
+                  <span>{copiedDriveLink ? "Copied" : "Copy"}</span>
+                </button>
+                <a
+                  href={ev.auditDriveFolderUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-[11px] inline-flex items-center gap-1"
+                >
+                  <span>Open Audit Drive</span>
+                  <ExternalLink size={11} />
+                </a>
+              </div>
+            </div>
+          ) : (
+            <p className="text-[11px] text-slate-400 italic">
+              No Gmail Drive Audit folder link saved yet. Click "Sync Audit &amp; Receipts to Gmail Drive" above or save a link manually.
+            </p>
+          )}
+
+          {/* 7-Day Cloudinary & MongoDB Atlas Cleanup Telemetry */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-400 border-t border-white/5">
+            {ev.mediaCleanupCompletedAt ? (
+              <span className="text-emerald-300 font-semibold flex items-center gap-1.5">
+                <CheckCircle2 size={12} />
+                <span>
+                  7-Day Storage Cleanup Completed ({new Date(ev.mediaCleanupCompletedAt).toLocaleDateString()}) —{" "}
+                  {ev.cleanedReceiptsCount || 0} receipt image(s) cleared from Cloudinary &amp; MongoDB Atlas; audit archived in Drive.
+                </span>
+              </span>
+            ) : retentionEndDate ? (
+              <span>
+                Production Auto-Cleanup Policy:{" "}
+                <strong className="text-slate-200">
+                  {isPastSevenDays
+                    ? "Eligible now (7+ days since event end)"
+                    : `Auto-archives to Drive & clears payment images after ${retentionEndDate.toLocaleDateString()}`}
+                </strong>
+              </span>
+            ) : null}
+
+            {ev.lastAuditSyncedAt && (
+              <span className="text-[10px] text-slate-500">
+                Last Synced: {new Date(ev.lastAuditSyncedAt).toLocaleString()}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+    );
 
     const filteredAttendees = attendees
       .filter((a) => {
@@ -331,7 +590,7 @@ export function EventsDeskView({
         <div className="glass-card p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-white/15 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6">
           <div className="flex items-start gap-3 sm:gap-4 min-w-0">
             <img
-              src={ev.posterUrl || "/assets/aces-team.jpg"}
+              src={resolveMediaUrl(ev.posterUrl) || "/assets/aces-team.jpg"}
               alt={ev.title}
               onError={(e) => {
                 e.currentTarget.src = "/assets/aces-team.jpg";
@@ -554,7 +813,7 @@ export function EventsDeskView({
                 </span>
                 <div className="aspect-[1/1.414] rounded-2xl overflow-hidden bg-navy-950 border border-white/10">
                   <img
-                    src={ev.posterUrl || "/assets/aces-team.jpg"}
+                    src={resolveMediaUrl(ev.posterUrl) || "/assets/aces-team.jpg"}
                     alt={ev.title}
                     onError={(e) => {
                       e.currentTarget.src = "/assets/aces-team.jpg";
@@ -632,7 +891,7 @@ export function EventsDeskView({
                     <div className="flex items-center gap-4">
                       {ev.paymentQrUrl && (
                         <img
-                          src={ev.paymentQrUrl}
+                          src={resolveMediaUrl(ev.paymentQrUrl)}
                           alt="Event UPI QR"
                           className="w-16 h-16 rounded-lg bg-white p-1 object-contain"
                         />
@@ -662,6 +921,8 @@ export function EventsDeskView({
                   </div>
                 )}
               </div>
+
+              {mode === "past" && renderDriveAuditPanel()}
             </div>
           </div>
         )}
@@ -890,54 +1151,7 @@ export function EventsDeskView({
         {deskSubTab === "payments" && hasPaymentData && (
           <div className="space-y-6">
             {/* Permanent Audit & Gmail Drive Backup Panel */}
-            <div className="p-5 rounded-3xl bg-gradient-to-br from-navy-900 to-navy-950 border border-electric-blue/30 space-y-4">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 text-sm font-bold text-white">
-                    <HardDrive size={16} className="text-electric-cyan" />
-                    <span>Permanent Event Audit Vault &amp; Gmail Drive Backup</span>
-                  </div>
-                  <p className="text-xs text-slate-400">
-                    Retains total money collected, attendance logs, and verified payment screenshots for audit. Target Gmail Drive:{" "}
-                    <strong className="text-electric-cyan">
-                      {driveStatus?.gmailAccount || "aces.kbtcoe@gmail.com"}
-                    </strong>{" "}
-                    ({syncedToDriveCount}/{eventPayments.length} receipts synced to Drive
-                    {driveStatus?.configured ? "" : " • Configure Script/OAuth in Website Contents"}).
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {ev.auditDriveFolderUrl && (
-                    <a
-                      href={ev.auditDriveFolderUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5"
-                    >
-                      <ExternalLink size={13} />
-                      <span>Open Audit Drive Folder</span>
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    disabled={syncingDrive}
-                    onClick={handleSyncDriveAudit}
-                    className="px-4 py-2 rounded-xl bg-electric-blue hover:bg-blue-600 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-blue-500/20"
-                  >
-                    <RefreshCw size={13} className={syncingDrive ? "animate-spin" : ""} />
-                    <span>{syncingDrive ? "Syncing to Drive..." : "Sync Audit & Receipts to Gmail Drive"}</span>
-                  </button>
-                </div>
-              </div>
-
-              {auditNotice && (
-                <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2">
-                  <CheckCircle2 size={14} className="shrink-0" />
-                  <span>{auditNotice}</span>
-                </div>
-              )}
-            </div>
+            {renderDriveAuditPanel()}
 
             {/* Revenue Summary Cards */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -1352,7 +1566,7 @@ export function EventsDeskView({
                 <div className="space-y-3">
                   <div className="flex items-start gap-3">
                     <img
-                      src={ev.posterUrl || "/assets/aces-team.jpg"}
+                      src={resolveMediaUrl(ev.posterUrl) || "/assets/aces-team.jpg"}
                       alt={ev.title}
                       onError={(e) => {
                         e.currentTarget.src = "/assets/aces-team.jpg";
@@ -1413,6 +1627,18 @@ export function EventsDeskView({
                       <span className="px-2 py-0.5 rounded font-bold bg-emerald-500/20 text-emerald-300">
                         Free Event
                       </span>
+                    )}
+                    {ev.auditDriveFolderUrl && (
+                      <a
+                        href={ev.auditDriveFolderUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="px-2 py-0.5 rounded font-bold bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:underline inline-flex items-center gap-1"
+                      >
+                        <ExternalLink size={9} />
+                        <span>Drive Audit</span>
+                      </a>
                     )}
                     <span className="text-slate-400 uppercase font-semibold">{ev.category}</span>
                   </div>

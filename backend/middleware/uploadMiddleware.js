@@ -4,14 +4,22 @@ import { AppError } from '../utils/AppError.js';
 // Multi-media uploader for Gallery (processed by saveUploadedFile via buffer -> Cloudinary or local storage)
 export const uploadMedia = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 50 * 1024 * 1024 }, // 50MB limit
+  limits: { fileSize: 100 * 1024 * 1024 }, // Up to 100MB (matches Cloudinary video cap; images capped cleanly in UI/Cloudinary)
   fileFilter: (req, file, cb) => {
-    const isMediaMime = file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/');
-    const isMediaExt = /\.(jpg|jpeg|png|webp|gif|svg|avif|mp4|webm|mov)$/i.test(file.originalname || '');
+    const isMediaMime = file.mimetype?.startsWith('image/') || file.mimetype?.startsWith('video/');
+    const isMediaExt = /\.(jpg|jpeg|png|webp|gif|svg|avif|mp4|webm|mov|m4v|ogg|mkv)$/i.test(
+      file.originalname || ''
+    );
     if (isMediaMime || isMediaExt) {
       cb(null, true);
     } else {
-      cb(new AppError('Only valid image (JPG, PNG, WEBP, GIF, AVIF) and video (MP4, WEBM) files are supported', 400), false);
+      cb(
+        new AppError(
+          'Only valid image (JPG, PNG, WEBP, GIF, AVIF) and video (MP4, WEBM, MOV, M4V) files are supported',
+          400
+        ),
+        false
+      );
     }
   },
 });

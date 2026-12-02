@@ -131,6 +131,7 @@ const eventFields = {
     .default([]),
   whatsappGroupUrl: optionalHttpUrl,
   whatsappLink: optionalHttpUrl,
+  auditDriveFolderUrl: optionalHttpUrl,
   isGroupEvent: Joi.boolean().default(false),
   maxGroupSize: Joi.number().integer().min(1).max(20).default(4),
   minGroupSize: Joi.number().integer().min(1).max(20).default(1),

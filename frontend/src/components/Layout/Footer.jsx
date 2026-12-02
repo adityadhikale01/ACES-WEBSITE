@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Mail, Phone, MapPin, ShieldCheck } from 'lucide-react';
-import { api } from '../../services/api.js';
+import { api, resolveMediaUrl } from '../../services/api.js';
 
 export function Footer() {
   const [siteInfo, setSiteInfo] = useState({
@@ -45,7 +45,7 @@ export function Footer() {
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl overflow-hidden bg-white/5 border border-white/10 p-0.5">
                 <img
-                  src={siteInfo.logoUrl}
+                  src={resolveMediaUrl(siteInfo.logoUrl) || '/assets/aces-logo.jpeg'}
                   alt={`${siteInfo.clubName} Logo`}
                   className="w-full h-full object-contain"
                 />

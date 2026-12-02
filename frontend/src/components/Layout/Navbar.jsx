@@ -11,7 +11,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { useAuth } from '../../auth/authContext.jsx';
-import { api } from '../../services/api.js';
+import { api, resolveMediaUrl } from '../../services/api.js';
 
 const mainLinks = [
   { label: 'Home', path: '/' },
@@ -88,7 +88,7 @@ export function Navbar() {
             <Link to="/" onClick={closeMobile} className="flex items-center gap-2.5 sm:gap-3 group">
               <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl overflow-hidden bg-white/5 border border-white/10 flex items-center justify-center p-0.5 group-hover:border-electric-cyan/50 transition-colors">
                 <img
-                  src={branding.logoUrl}
+                  src={resolveMediaUrl(branding.logoUrl) || '/assets/aces-logo.jpeg'}
                   alt="ACES KBTCOE Logo"
                   className="w-full h-full object-contain"
                   onError={(e) => {

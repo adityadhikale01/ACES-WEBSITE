@@ -243,8 +243,20 @@ const eventSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    auditSummaryDriveUrl: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     lastAuditSyncedAt: {
       type: Date,
+    },
+    mediaCleanupCompletedAt: {
+      type: Date,
+    },
+    cleanedReceiptsCount: {
+      type: Number,
+      default: 0,
     },
   },
   {
