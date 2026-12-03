@@ -89,6 +89,8 @@ export const TeamPreview = () => {
               <img
                 src={resolveMediaUrl(groupPhotoUrl) || '/assets/aces-team.jpg'}
                 alt="ACES KBTCOE Full Committee"
+                loading="lazy"
+                decoding="async"
                 onError={(e) => {
                   e.currentTarget.src = '/assets/aces-team.jpg';
                 }}
@@ -122,6 +124,8 @@ export const TeamPreview = () => {
                   <img
                     src={resolveMediaUrl(coord.photoUrl) || '/assets/aces-team.jpg'}
                     alt={`${coord.name} - ${coord.designation || 'Staff Coordinator'}`}
+                    loading="lazy"
+                    decoding="async"
                     onError={(e) => {
                       e.currentTarget.src = '/assets/aces-team.jpg';
                     }}
@@ -153,6 +157,8 @@ export const TeamPreview = () => {
                 <img
                   src={resolveMediaUrl(president.photoUrl) || '/assets/members/President.jpeg'}
                   alt={`${president.name} - President`}
+                  loading="lazy"
+                  decoding="async"
                   onError={(e) => {
                     e.currentTarget.src = '/assets/members/President.jpeg';
                   }}

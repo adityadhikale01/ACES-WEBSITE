@@ -41,10 +41,20 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const storedUser = getUser();
     const storedToken = getAccessToken();
+    const isProtectedRoute =
+      typeof window !== 'undefined' && /^\/(admin|login|dashboard)/i.test(window.location.pathname);
+
     if (storedUser && ['SUPER_ADMIN', 'ADMIN'].includes(storedUser.role)) {
       setUser(storedUser);
     }
     if (storedToken) setAccessToken(storedToken);
+
+    // Avoid firing an unnecessary 401 `/auth/me` request on public pages when no session is stored
+    if (!storedToken && !storedUser && !isProtectedRoute) {
+      setIsLoading(false);
+      return;
+    }
+
     refreshUser();
   }, []);
 

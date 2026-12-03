@@ -78,7 +78,7 @@ function buildSafeEmailSettingsResponse(raw = {}) {
 
 export const getContentByKey = async (req, res) => {
   const { key } = req.params;
-  let content = await SiteContent.findOne({ key });
+  let content = await SiteContent.findOne({ key }).lean();
 
   if (!content) {
     if (key === 'branding') {

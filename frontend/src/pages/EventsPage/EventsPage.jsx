@@ -50,6 +50,10 @@ export const EventsPage = () => {
         setLoading(false);
       }
     };
+    if (!searchQuery.trim()) {
+      fetchEvents();
+      return undefined;
+    }
     const timer = setTimeout(fetchEvents, 200);
     return () => clearTimeout(timer);
   }, [selectedCategory, searchQuery]);
@@ -182,8 +186,10 @@ export const EventsPage = () => {
     }
                     <div className="relative aspect-[16/9] overflow-hidden bg-navy-900">
                       <img
-      src={resolveMediaUrl(event.posterUrl) || "/assets/aces-team.jpg"}
+      src={resolveMediaUrl(event.posterUrl, { variant: 'poster' }) || "/assets/aces-team.jpg"}
       alt={event.title}
+      loading="lazy"
+      decoding="async"
       onError={(e) => {
         e.currentTarget.src = "/assets/aces-team.jpg";
       }}

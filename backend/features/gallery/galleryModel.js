@@ -102,6 +102,9 @@ const albumSchema = new mongoose.Schema(
   }
 );
 
+mediaItemSchema.index({ albumId: 1, displayOrder: 1, createdAt: 1 });
+albumSchema.index({ isPublished: 1, eventDate: -1, displayOrder: 1 });
+
 export const Album = mongoose.model('Album', albumSchema);
 export const MediaItem = mongoose.model('MediaItem', mediaItemSchema);
 

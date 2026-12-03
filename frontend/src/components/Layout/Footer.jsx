@@ -45,8 +45,10 @@ export function Footer() {
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl overflow-hidden bg-white/5 border border-white/10 p-0.5">
                 <img
-                  src={resolveMediaUrl(siteInfo.logoUrl) || '/assets/aces-logo.jpeg'}
+                  src={resolveMediaUrl(siteInfo.logoUrl, { variant: 'logo' }) || '/assets/aces-logo.jpeg'}
                   alt={`${siteInfo.clubName} Logo`}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-contain"
                 />
               </div>

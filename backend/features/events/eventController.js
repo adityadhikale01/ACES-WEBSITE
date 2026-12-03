@@ -73,7 +73,7 @@ export const getAllEvents = async (req, res) => {
     ];
   }
 
-  const rawEvents = await Event.find(filter).sort({ startDate: -1, eventDate: -1, createdAt: -1 });
+  const rawEvents = await Event.find(filter).sort({ startDate: -1, eventDate: -1, createdAt: -1 }).lean();
   const events = await attachLiveEventCounts(rawEvents);
 
   res.status(200).json({
@@ -87,7 +87,7 @@ export const getEventBySlug = async (req, res, next) => {
   const { slug } = req.params;
   const rawEvent = await Event.findOne({
     $or: [{ slug }, { _id: slug.match(/^[0-9a-fA-F]{24}$/) ? slug : null }],
-  });
+  }).lean();
   if (!rawEvent) {
     return next(new AppError(`Event not found with slug/id: ${slug}`, 404));
   }

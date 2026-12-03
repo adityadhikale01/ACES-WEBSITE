@@ -10,7 +10,7 @@ import {
   GraduationCap,
 } from 'lucide-react';
 import { FaLinkedin as Linkedin, FaGithub as Github } from 'react-icons/fa';
-import { api } from '../../services/api.js';
+import { api, resolveMediaUrl } from '../../services/api.js';
 
 export const TeamPage = () => {
   const [team, setTeam] = useState({
@@ -126,8 +126,10 @@ export const TeamPage = () => {
         >
           <div className="relative rounded-2xl overflow-hidden aspect-[16/9] sm:aspect-[21/9] bg-navy-900 group">
             <img
-              src={groupPhotoUrl}
+              src={resolveMediaUrl(groupPhotoUrl) || '/assets/aces-team.jpg'}
               alt="ACES KBTCOE Official Committee Group Photograph"
+              decoding="async"
+              fetchPriority="high"
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-navy-950/90 via-transparent to-transparent" />
@@ -243,8 +245,10 @@ export const TeamPage = () => {
               >
                 <div className="w-24 h-24 rounded-2xl overflow-hidden bg-navy-800 border-2 border-emerald-500/40 flex-shrink-0">
                   <img
-                    src={fac.photoUrl || '/assets/aces-team.jpg'}
+                    src={resolveMediaUrl(fac.photoUrl) || '/assets/aces-team.jpg'}
                     alt={fac.name}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover object-top"
                   />
                 </div>
@@ -298,8 +302,10 @@ export const TeamPage = () => {
                   <div className="relative flex-shrink-0">
                     <div className="w-36 h-36 sm:w-44 sm:h-44 rounded-2xl overflow-hidden bg-navy-800 border-2 border-electric-cyan/50 shadow-xl shadow-electric-cyan/20">
                       <img
-                        src={president.photoUrl || '/assets/members/President.jpeg'}
+                        src={resolveMediaUrl(president.photoUrl) || '/assets/members/President.jpeg'}
                         alt={`${president.name} - President`}
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-cover object-top"
                       />
                     </div>
@@ -406,8 +412,10 @@ export const TeamPage = () => {
                 <div className="relative mb-4">
                   <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-2xl overflow-hidden bg-navy-800 border-2 border-indigo-500/40 shadow-lg shadow-indigo-500/10">
                     <img
-                      src={vp.photoUrl || '/assets/members/VicePresident.png'}
+                      src={resolveMediaUrl(vp.photoUrl) || '/assets/members/VicePresident.png'}
                       alt={`${vp.name} - Vice President`}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover object-top"
                     />
                   </div>
@@ -493,8 +501,10 @@ export const TeamPage = () => {
                   <div className="flex items-center gap-4 mb-4">
                     <div className="w-16 h-16 rounded-2xl overflow-hidden bg-navy-800 border-2 border-white/10 flex-shrink-0">
                       <img
-                        src={member.photoUrl || '/assets/aces-team.jpg'}
+                        src={resolveMediaUrl(member.photoUrl) || '/assets/aces-team.jpg'}
                         alt={member.name}
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-cover object-top"
                       />
                     </div>

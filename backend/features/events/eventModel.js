@@ -298,5 +298,7 @@ eventSchema.pre('save', function (next) {
   next();
 });
 
+eventSchema.index({ status: 1, startDate: -1, eventDate: -1 });
+
 export const Event = mongoose.model('Event', eventSchema);
 export default Event;

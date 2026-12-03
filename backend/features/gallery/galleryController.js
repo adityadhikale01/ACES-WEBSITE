@@ -19,7 +19,8 @@ export const getAllAlbums = async (req, res) => {
 
   const albums = await Album.find(filter)
     .populate('eventId', 'title eventCode startDate')
-    .sort({ eventDate: -1, displayOrder: 1 });
+    .sort({ eventDate: -1, displayOrder: 1 })
+    .lean();
 
   res.status(200).json({
     success: true,
@@ -31,7 +32,8 @@ export const getAllAlbums = async (req, res) => {
 export const getAllAlbumsAdmin = async (req, res) => {
   const albums = await Album.find()
     .populate('eventId', 'title eventCode startDate')
-    .sort({ eventDate: -1, createdAt: -1 });
+    .sort({ eventDate: -1, createdAt: -1 })
+    .lean();
 
   res.status(200).json({
     success: true,
@@ -44,13 +46,17 @@ export const getAlbumById = async (req, res, next) => {
   const { id } = req.params;
   const album = await Album.findOne({
     $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { slug: id }],
-  }).populate('eventId', 'title eventCode startDate venue');
+  })
+    .populate('eventId', 'title eventCode startDate venue')
+    .lean();
 
   if (!album) {
     return next(new AppError('Album not found', 404));
   }
 
-  const media = await MediaItem.find({ albumId: album._id }).sort({ displayOrder: 1, createdAt: 1 });
+  const media = await MediaItem.find({ albumId: album._id })
+    .sort({ displayOrder: 1, createdAt: 1 })
+    .lean();
 
   res.status(200).json({
     success: true,

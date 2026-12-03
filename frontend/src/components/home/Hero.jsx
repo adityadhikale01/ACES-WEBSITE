@@ -49,6 +49,8 @@ export const Hero = () => {
     if (!ctx) return;
 
     let animationFrameId;
+    let isVisible = true;
+    let isTabVisible = typeof document !== 'undefined' ? !document.hidden : true;
     let width = (canvas.width = canvas.parentElement?.clientWidth || window.innerWidth);
     let height = (canvas.height = canvas.parentElement?.clientHeight || 650);
 
@@ -73,15 +75,21 @@ export const Hero = () => {
     }
 
     const render = () => {
+      if (!isVisible || !isTabVisible) {
+        animationFrameId = null;
+        return;
+      }
+
       ctx.clearRect(0, 0, width, height);
 
       for (let i = 0; i < particles.length; i++) {
         for (let j = i + 1; j < particles.length; j++) {
           const dx = particles[i].x - particles[j].x;
           const dy = particles[i].y - particles[j].y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
+          const distSq = dx * dx + dy * dy;
 
-          if (dist < 110) {
+          if (distSq < 12100) {
+            const dist = Math.sqrt(distSq);
             ctx.beginPath();
             ctx.strokeStyle = `rgba(56, 189, 248, ${0.12 * (1 - dist / 110)})`;
             ctx.lineWidth = 0.6;
@@ -110,11 +118,34 @@ export const Hero = () => {
       animationFrameId = requestAnimationFrame(render);
     };
 
+    const startLoop = () => {
+      if (!animationFrameId && isVisible && isTabVisible) {
+        render();
+      }
+    };
+
+    const observer =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(([entry]) => {
+            isVisible = Boolean(entry?.isIntersecting);
+            if (isVisible) startLoop();
+          })
+        : null;
+    if (observer) observer.observe(canvas);
+
+    const handleVisibility = () => {
+      isTabVisible = !document.hidden;
+      if (isTabVisible) startLoop();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
     render();
 
     return () => {
       window.removeEventListener('resize', handleResize);
-      cancelAnimationFrame(animationFrameId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (observer) observer.disconnect();
+      if (animationFrameId) cancelAnimationFrame(animationFrameId);
     };
   }, []);
 
@@ -233,6 +264,8 @@ export const Hero = () => {
                 <img
                   src={resolveMediaUrl(branding.groupPhotoUrl) || '/assets/aces-team.jpg'}
                   alt={`${branding.clubName} Team ${branding.academicYear}`}
+                  decoding="async"
+                  fetchPriority="high"
                   className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-navy-950/90 via-transparent to-transparent" />

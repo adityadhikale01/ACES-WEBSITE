@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Sparkles, ArrowRight } from 'lucide-react';
-import { api } from '../../services/api.js';
+import { api, resolveMediaUrl } from '../../services/api.js';
 
 export const CinematicIntro = ({ onComplete }) => {
   const canvasRef = useRef(null);
@@ -62,7 +62,7 @@ export const CinematicIntro = ({ onComplete }) => {
     const centerY = height / 2 - 40;
 
     // Create particles that converge inward
-    const count = Math.min(Math.floor(width / 14), 85);
+    const count = Math.min(Math.floor(width / 16), 70);
     const particles = [];
     for (let i = 0; i < count; i++) {
       // Spawn around outer ring or perimeter
@@ -93,9 +93,9 @@ export const CinematicIntro = ({ onComplete }) => {
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, width, height);
 
-      // Draw faint converging orbit lines
-      particles.forEach((p) => {
-        // Move towards center target orbit
+      // Move & draw faint converging orbit lines (j > i avoids duplicate segment work)
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
         const currentTargetX = centerX + Math.cos(p.targetAngle) * p.targetRadius;
         const currentTargetY = centerY + Math.sin(p.targetAngle) * p.targetRadius;
 
@@ -103,12 +103,12 @@ export const CinematicIntro = ({ onComplete }) => {
         p.y += (currentTargetY - p.y) * p.speed;
         p.targetAngle += 0.012; // swirl in orbit
 
-        // Connect near particles
-        for (let j = 0; j < particles.length; j++) {
+        for (let j = i + 1; j < particles.length; j++) {
           const dx = p.x - particles[j].x;
           const dy = p.y - particles[j].y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist < 75) {
+          const distSq = dx * dx + dy * dy;
+          if (distSq < 5625) {
+            const dist = Math.sqrt(distSq);
             ctx.beginPath();
             ctx.strokeStyle = `rgba(56, 189, 248, ${0.1 * (1 - dist / 75)})`;
             ctx.lineWidth = 0.5;
@@ -121,11 +121,8 @@ export const CinematicIntro = ({ onComplete }) => {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
         ctx.fillStyle = `${p.color}${p.alpha})`;
-        ctx.shadowColor = '#38bdf8';
-        ctx.shadowBlur = 8;
         ctx.fill();
-        ctx.shadowBlur = 0;
-      });
+      }
 
       animId = requestAnimationFrame(render);
     };
@@ -185,8 +182,9 @@ export const CinematicIntro = ({ onComplete }) => {
           {/* Official ACES Logo */}
           <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-2xl overflow-hidden bg-navy-900 border-2 border-electric-cyan/60 shadow-[0_0_40px_rgba(56,189,248,0.35)] flex items-center justify-center relative p-1.5 backdrop-blur-md">
             <img
-              src={logoUrl}
+              src={resolveMediaUrl(logoUrl, { variant: 'logo' }) || '/assets/aces-logo.jpeg'}
               alt="ACES KBTCOE Official Logo"
+              decoding="async"
               className="w-full h-full object-cover rounded-xl"
             />
           </div>

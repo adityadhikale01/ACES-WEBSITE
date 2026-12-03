@@ -460,7 +460,7 @@ export const EventDetailPage = () => {
   const canRegister = event.status === 'PUBLISHED' && !isDeadlinePassed && !isSeatsFull;
   const upiId = event.paymentUpiId || event.upiId || 'aces.kbtcoe@upi';
   const cacheExpiryText = formatCacheExpiryDate(registrationData?.expiresAt);
-  const posterSrc = resolveMediaUrl(event.posterUrl) || '/assets/aces-team.jpg';
+  const posterSrc = resolveMediaUrl(event.posterUrl, { variant: 'poster' }) || '/assets/aces-team.jpg';
   const fullPosterHref = resolveMediaUrl(event.posterUrl);
   const paymentQrSrc =
     resolveMediaUrl(event.paymentQrUrl || event.upiQrCodeUrl) || '/assets/aces-logo.jpeg';
@@ -566,6 +566,8 @@ export const EventDetailPage = () => {
                 src={posterSrc}
                 alt=""
                 aria-hidden="true"
+                loading="lazy"
+                decoding="async"
                 className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-25 scale-110 pointer-events-none"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-navy-950/80 via-transparent to-navy-950/40 pointer-events-none" />
@@ -574,6 +576,7 @@ export const EventDetailPage = () => {
               <img
                 src={posterSrc}
                 alt={event.title}
+                decoding="async"
                 className="relative z-10 max-h-[600px] w-auto max-w-full object-contain rounded-2xl shadow-2xl transition-transform duration-500 group-hover:scale-[1.01]"
               />
 

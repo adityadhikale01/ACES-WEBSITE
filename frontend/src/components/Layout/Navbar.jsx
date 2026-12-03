@@ -88,8 +88,9 @@ export function Navbar() {
             <Link to="/" onClick={closeMobile} className="flex items-center gap-2.5 sm:gap-3 group">
               <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl overflow-hidden bg-white/5 border border-white/10 flex items-center justify-center p-0.5 group-hover:border-electric-cyan/50 transition-colors">
                 <img
-                  src={resolveMediaUrl(branding.logoUrl) || '/assets/aces-logo.jpeg'}
+                  src={resolveMediaUrl(branding.logoUrl, { variant: 'logo' }) || '/assets/aces-logo.jpeg'}
                   alt="ACES KBTCOE Logo"
+                  decoding="async"
                   className="w-full h-full object-contain"
                   onError={(e) => {
                     e.target.style.display = 'none';

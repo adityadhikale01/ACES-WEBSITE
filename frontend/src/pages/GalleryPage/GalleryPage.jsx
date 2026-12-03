@@ -381,6 +381,8 @@ export const GalleryPage = () => {
                               <img
                                 src={resolveMediaUrl(med.url)}
                                 alt={med.caption || `Slide ${idx + 1}`}
+                                loading="lazy"
+                                decoding="async"
                                 onError={(e) => {
                                   e.currentTarget.src = "/assets/aces-team.jpg";
                                 }}
@@ -437,6 +439,8 @@ export const GalleryPage = () => {
                               <img
                                 src={resolveMediaUrl(med.url)}
                                 alt={med.caption || selectedAlbum.title}
+                                loading="lazy"
+                                decoding="async"
                                 onError={(e) => {
                                   e.currentTarget.src = "/assets/aces-team.jpg";
                                 }}
@@ -518,6 +522,8 @@ export const GalleryPage = () => {
                           <img
                             src={coverUrl}
                             alt={album.title}
+                            loading="lazy"
+                            decoding="async"
                             onError={(e) => {
                               e.currentTarget.src = "/assets/aces-team.jpg";
                             }}

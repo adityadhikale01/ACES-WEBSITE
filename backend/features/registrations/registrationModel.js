@@ -179,6 +179,7 @@ registrationSchema.pre('save', function (next) {
   next();
 });
 
+registrationSchema.index({ eventId: 1, status: 1, paymentStatus: 1 });
 registrationSchema.index({ eventId: 1, email: 1, status: 1 });
 registrationSchema.index(
   { eventId: 1, userId: 1 },

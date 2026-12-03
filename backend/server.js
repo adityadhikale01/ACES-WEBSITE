@@ -4,6 +4,7 @@ import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import mongoose from 'mongoose';
+import zlib from 'zlib';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -73,6 +74,57 @@ app.use(cookieParser());
 app.use(express.json({ limit: '20mb' }));
 app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 
+// Lightweight gzip compression for JSON payloads > 1 KB (preserves binary/CSV responses cleanly)
+app.use((req, res, next) => {
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (req.method === 'HEAD' || !/\bgzip\b/i.test(acceptEncoding)) {
+    return next();
+  }
+
+  const origJson = res.json.bind(res);
+  res.json = (body) => {
+    if (res.headersSent || res.getHeader('Content-Encoding')) {
+      return origJson(body);
+    }
+    let rawJson;
+    try {
+      rawJson = JSON.stringify(body);
+    } catch {
+      return origJson(body);
+    }
+    if (!rawJson || Buffer.byteLength(rawJson, 'utf8') < 1024) {
+      return origJson(body);
+    }
+
+    const rawBuf = Buffer.from(rawJson, 'utf8');
+    zlib.gzip(rawBuf, (err, gzBuf) => {
+      if (err || !gzBuf || gzBuf.length >= rawBuf.length || res.headersSent) {
+        return origJson(body);
+      }
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Length', gzBuf.length);
+      return res.end(gzBuf);
+    });
+    return res;
+  };
+  return next();
+});
+
+// Safe HTTP cache headers: never cache auth/admin/payment/registration endpoints publicly
+const noStoreApi = (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  next();
+};
+const privateRevalidateApi = (req, res, next) => {
+  if (req.method === 'GET') {
+    res.setHeader('Cache-Control', 'private, no-cache');
+  }
+  next();
+};
+
 // Enable Morgan HTTP request logging only in local development (disabled in production)
 if (!isProduction && process.env.NODE_ENV !== 'test') {
   try {
@@ -139,22 +191,27 @@ app.get('/health', (req, res) => {
 
 // Mount Feature API Routes
 app.use('/api/v1/auth/login', authLimiter);
-app.use('/api/v1/auth', authRoutes);
-app.use('/api/v1/events', eventRoutes);
-app.use('/api/v1/registrations', publicSubmitLimiter, registrationRoutes);
-app.use('/api/v1/payments', paymentRoutes);
-app.use('/api/v1/team', teamRoutes);
-app.use('/api/v1/gallery', galleryRoutes);
-app.use('/api/v1/contact', publicSubmitLimiter, contactRoutes);
-app.use('/api/v1/content', contentRoutes);
-app.use('/api/v1/admin', adminRoutes);
+app.use('/api/v1/auth', noStoreApi, authRoutes);
+app.use('/api/v1/events', privateRevalidateApi, eventRoutes);
+app.use('/api/v1/registrations', noStoreApi, publicSubmitLimiter, registrationRoutes);
+app.use('/api/v1/payments', noStoreApi, paymentRoutes);
+app.use('/api/v1/team', privateRevalidateApi, teamRoutes);
+app.use('/api/v1/gallery', privateRevalidateApi, galleryRoutes);
+app.use('/api/v1/contact', noStoreApi, publicSubmitLimiter, contactRoutes);
+app.use('/api/v1/content', privateRevalidateApi, contentRoutes);
+app.use('/api/v1/admin', noStoreApi, adminRoutes);
 
 // Optional Single-Server Production Frontend Serving (when SERVE_FRONTEND=true & frontend/dist built)
 const frontendDistPath = path.resolve(__dirname, '../frontend/dist');
 if (process.env.SERVE_FRONTEND === 'true' && fs.existsSync(frontendDistPath)) {
   app.use(express.static(frontendDistPath, { maxAge: '7d' }));
-  app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/') || req.path === '/health') {
+  app.use((req, res, next) => {
+    if (
+      req.method !== 'GET' ||
+      req.path.startsWith('/api/') ||
+      req.path.startsWith('/uploads/') ||
+      req.path === '/health'
+    ) {
       return next();
     }
     return res.sendFile(path.join(frontendDistPath, 'index.html'));
@@ -194,7 +251,6 @@ function checkProductionSecurityWarnings() {
 export const startServer = async () => {
   try {
     await connectDB();
-    await verifyEmailService();
     checkProductionSecurityWarnings();
     startAuditRetentionScheduler();
     const server = app.listen(PORT, () => {
@@ -202,6 +258,8 @@ export const startServer = async () => {
       if (!isProduction && process.env.NODE_ENV !== 'test') {
         console.log('[ACES Server] Morgan HTTP request logging active (dev format)');
       }
+      // Warm SMTP availability check asynchronously after HTTP server opens so cold boots never block visitors
+      verifyEmailService().catch(() => {});
     });
 
     const shutdown = async (signal) => {

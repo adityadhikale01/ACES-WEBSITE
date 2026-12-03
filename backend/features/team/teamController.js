@@ -57,7 +57,9 @@ export const getAllMembers = async (req, res) => {
     isActive: { $ne: false },
     isPublished: { $ne: false },
     isCurrent: { $ne: false },
-  }).sort({ displayOrder: 1, createdAt: 1 });
+  })
+    .sort({ displayOrder: 1, createdAt: 1 })
+    .lean();
 
   const allMembers = raw.map(normalizeMemberDoc);
   const grouped = groupMembersByHierarchy(allMembers);
@@ -72,7 +74,7 @@ export const getAllMembers = async (req, res) => {
 
 // Superadmin endpoint: returns ALL team members including hidden/archived
 export const getAllMembersAdmin = async (req, res) => {
-  const raw = await TeamMember.find().sort({ displayOrder: 1, createdAt: 1 });
+  const raw = await TeamMember.find().sort({ displayOrder: 1, createdAt: 1 }).lean();
   const allMembers = raw.map(normalizeMemberDoc);
   const grouped = groupMembersByHierarchy(allMembers);
 
